@@ -1,0 +1,22 @@
+# Saved games and options of each player
+game/saves/
+
+# Working material (sketches, tests, references): not needed to play
+temp/
+
+# Python. Careful: no *.py[cod] here, it would drop the .pyd files that the Windows version needs
+__pycache__/
+*.pyc
+
+# Must never be published
+.env
+*.pem
+*.key
+
+# System and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*~

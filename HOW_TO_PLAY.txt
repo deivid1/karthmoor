@@ -1,0 +1,35 @@
+KARTHMOOR: THE LAST FLAME
+=========================
+
+HOW TO START
+  Linux:    double click PLAY_LINUX.sh (if it asks, choose "Run").
+            It needs Python 3 with pygame: sudo apt install python3-pygame
+  Windows:  copy this folder to the computer and double click PLAY_WINDOWS.bat.
+            Nothing to install. If Windows says that it does not know the program:
+            "More info" and then "Run anyway".
+
+KEYS
+  Arrows, W A S D or click   walk
+  Right mouse button         look around without moving
+  F5                         save (anywhere except in combat)
+  F9                         load
+  F11                        full screen or window
+  Esc                        back, or open the menu
+
+SAVING
+  The game saves itself just before every fight: if it goes wrong, "Try again".
+  Saved games are in the folder game/saves. To take them to another computer, copy that folder.
+
+WHAT IS THE SAME IN EVERY GAME
+  The map, the roads, the inns, the shops, the 15 dungeons and their bosses,
+  the 8 landmarks (castle, abbey, towers, oasis and dragon bones), each with its master
+  and its unique treasure, and the final boss.
+
+WHAT CHANGES
+  The other enemies and chests on the map are placed when a new game begins, and stay there.
+  Ambushes, spoils and what is inside the chests are random.
+
+DIFFICULTY
+  High on purpose. One number changes it: open game/rules.py with any text editor
+  and look for the line   HARD = 1.0
+  Higher is harder (1.2), lower is easier (0.8). It also works with a game already begun.

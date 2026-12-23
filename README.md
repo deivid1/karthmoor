@@ -1,0 +1,44 @@
+# Karthmoor: The Last Flame (classic RPG game)
+
+A turn-based fantasy RPG with a party of four heroes, in the spirit of the classics of the 80s and 90s. Explore a map that reveals itself as you walk, hunt for treasure and sets of equipment, and face a dragon that is very hard to beat.
+
+![Title screen: four heroes in front of a red dragon](docs/title.jpg)
+
+| Turn-based combat | The map appears as you explore |
+|---|---|
+| ![The wizard casts a fireball on a band of goblins and an orc](docs/combat.jpg) | ![The party on the map, near a mine and a magic tower](docs/map.jpg) |
+| **Dungeons with their own maps** | **Know your enemies before you attack** |
+| ![The party inside a mine, with goblins, an ogre and chests around](docs/dungeon.jpg) | ![A band of five skeletons, with their levels and how dangerous they look](docs/encounter.jpg) |
+| **Equipment sets that grow stronger with every piece** | **Choose four heroes among eight classes** |
+| ![The equipment page, showing a piece of the Wolfpelt Set](docs/equipment.jpg) | ![The page to choose the party](docs/party.jpg) |
+
+## How to play
+
+- **Windows:** download the repository (*Code → Download ZIP*), unzip it and open `PLAY_WINDOWS.bat`. Nothing to install. It has not been tested on a real Windows computer yet.
+- **Linux:** you need Python 3 with pygame (`sudo apt install python3-pygame`). Open `PLAY_LINUX.sh`.
+
+| Key | |
+|---|---|
+| Arrows, WASD or click | walk |
+| F5 | save, anywhere except in combat |
+| F9 | load |
+| F11 | full screen or window |
+| Esc | back, or open the menu |
+
+## What is in it
+
+- 8 classes to build your party, 35 spells and 16 equipment sets.
+- 8 lands, 15 dungeons and 84 kinds of enemies, 23 of them bosses with a name of their own.
+- Initiative decides who acts and how often. Three commands: attack, spell and item.
+- Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. A single number changes the difficulty: `HARD`, in `game/rules.py`.
+
+Made with Python and pygame. The drawings, the music and the sounds were created for this game.
+
+## License
+
+You may download and play the game, read its code and share copies of it, as long as they are free, unchanged and credit this repository. Selling it or publishing modified versions is not allowed: [CC BY-NC-ND 4.0](LICENSE).
+
+Some parts belong to others and keep their own licenses:
+
+- Fonts: Almendra, Macondo and Uncial Antiqua ([OFL 1.1](third-party-licenses/OFL-1.1.txt)); P052, by URW++ ([AGPL 3.0](third-party-licenses/AGPL-3.0.txt), with an exception for documents).
+- The `windows` folder contains Python 3.12 ([PSF license](windows/python/LICENSE.txt)) and [pygame 2.6.1](https://github.com/pygame/pygame) ([LGPL 2.1](third-party-licenses/LGPL-2.1.txt)) with its libraries (SDL2 and others).
