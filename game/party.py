@@ -266,7 +266,8 @@ class PartyScreen(Screen):
         return pygame.Rect(858 + n % 9 * 78, 674 + n // 9 * 76, 70, 70)
 
     def line(self, n):
-        return pygame.Rect(858 + n // 13 * 354, 104 + n % 13 * 54, 346, 50)
+        w = 708 // (2 if len(self.spells) <= 26 else 3)
+        return pygame.Rect(858 + n // 13 * w, 104 + n % 13 * 54, w - 8, 50)
 
     def stat_box(self, n):
         return pygame.Rect(338 + n // 4 * 240, 528 + n % 4 * 34, 220, 32)
@@ -400,25 +401,42 @@ class PartyScreen(Screen):
         self.note = f'{h.name} casts {s["name"]}.'
         self.build()
 
+    def vital(self, h):
+        """Health and spell points at this moment."""
+        return h.hp, h.sp
+
+    def value(self, k, n):
+        """What an attribute is worth at this moment. n: without blessings or curses."""
+        return n
+
     def draw(self, s):
         from mapview import hero_card
-        g, h = self.game, self.h
         s.blit(ui.img('u/tex_red'), (0, 0))
-        for n, q in enumerate(g.party):
+        for n, q in enumerate(self.game.party):
             r = self.card(n)
-            hero_card(s, r, q, n, True, n == self.n)
+            hero_card(s, r, q, n, True, n == self.n, self.vital(q))
             s.blit(ui.scaled('u/ic_shield' if n < 2 else 'u/ic_bow', .5), (r.x + 8, r.bottom - 36))
             if n == self.n or self.cast:
                 ui.frame(s, 'lit4', r)
-        coin(s, 159, 870, g.gold, 28, a='m')
-        # the hero
+        self.draw_hero(s)
+        ui.panel(s, (838, 24, 738, 852), 'parch', 'gold5', seed=1)
+        self.draw_right(s)
+        self.draw_buttons(s)
+        if self.at and self.app.top is self:
+            L = self.lines(*self.at)
+            if L:
+                ui.tooltip(s, self.app.mouse(), L, 400)
+
+    def draw_hero(self, s):
+        h = self.h
+        hp, sp = self.vital(h)
         ui.panel(s, (318, 24, 500, 852), 'parch', 'gold5')
         text(s, h.name, 568, 58, 40, 'title', RED, 'mm', fit=440)
         text(s, f'{R.CLASSES[h.cls]["name"]}, level {h.level}.  ' + ('Front row' if self.n < 2 else 'Back row'), 568, 98, 24, 't', INK, 'mm')
-        s.blit(ui.face(h.cls, 248, 270, self.n, not h.alive), (444, 128))
+        s.blit(ui.face(h.cls, 248, 270, self.n, hp <= 0), (444, 128))
         ui.frame(s, 'gold5', (444, 128, 248, 270))
-        ui.bar(s, 440, 412, 256, 25, h.hp, h.maxhp, 'hp', size=18)
-        ui.bar(s, 440, 442, 256, 25, h.sp, h.maxsp, 'sp', size=18)
+        ui.bar(s, 440, 412, 256, 25, hp, h.maxhp, 'hp', size=18)
+        ui.bar(s, 440, 442, 256, 25, sp, h.maxsp, 'sp', size=18)
         ui.bar(s, 440, 472, 256, 25, h.xp, R.xp_need(h.level), 'xp', size=18)
         for k in R.SLOTS:
             r, it = self.slot(k), h.gear[k]
@@ -434,8 +452,11 @@ class PartyScreen(Screen):
             if self.at == ('stat', n):
                 pygame.draw.rect(s, (244, 222, 170), r)
             text(s, R.POINT_NAME[k], r.x + 6, r.centery, 23, 't', INK, 'lm')
-            v = f'{int(round(st[k]))}' if k != 'lock' else f'{int(h.lock())}'
-            text(s, v, r.right - 6, r.centery, 22, 'n', (40, 84, 150), 'rm')
+            v = int(round(st[k])) if k != 'lock' else int(h.lock())
+            q = self.value(k, v)
+            t = text(s, q, r.right - 6, r.centery, 22, 'n', (40, 84, 150) if q == v else OK if q > v else BAD, 'rm')
+            if q != v:
+                text(s, f'({v})', t.x - 5, r.centery, 16, 'n', SOFT, 'rm')
         pygame.draw.line(s, (176, 140, 96), (338, 670), (798, 670), 2)
         y = ui.para(s, R.CLASSES[h.cls]['gift'], 344, 676, 452, 20, 't', SOFT, .98)
         for k, n in h.set_count().items():
@@ -448,22 +469,20 @@ class PartyScreen(Screen):
                 fx[f] = max(fx.get(f, 0), v) if v == 1 else fx.get(f, 0) + v
         if fx and y < 846:
             ui.para(s, cap('; '.join(R.FX_NAME[f].format(v) for f, v in fx.items())) + '.', 344, y, 452, 19, 't', (150, 70, 10), .96)
-        # bag or spells
-        ui.panel(s, (838, 24, 738, 852), 'parch', 'gold5', seed=1)
-        coin(s, 1556, 64, g.gold, 27, INK, 'r', None)
+
+    def draw_right(self, s):
+        """The bag or the spells."""
+        coin(s, 159, 870, self.game.gold, 28, a='m')
+        coin(s, 1556, 64, self.game.gold, 27, INK, 'r', None)
         if self.tab == 'bag':
             self.draw_bag(s)
         else:
             self.draw_spells(s)
-        self.draw_buttons(s)
+            text(s, 'Healing spells can also be used here: click on them.', 1207, 822, 20, 't', SOFT, 'mm')
         if self.note:
             text(s, self.note, 1207, 852, 23, 'b', RED, 'mm', fit=700)
         elif self.tab == 'bag':
             text(s, 'Click on things to wear them, take them off or drink them.', 1207, 852, 20, 't', SOFT, 'mm')
-        if self.at and self.app.top is self:
-            L = self.lines(*self.at)
-            if L:
-                ui.tooltip(s, self.app.mouse(), L, 400)
 
     def draw_bag(self, s):
         g, h = self.game, self.h
@@ -487,9 +506,8 @@ class PartyScreen(Screen):
                 pygame.draw.rect(s, (246, 214, 140), r)
                 pygame.draw.rect(s, (176, 130, 70), r, 2)
             s.blit(ui.scaled('i/s_' + k, 42 / 84), (r.x + 4, r.y + 4))
-            text(s, f'{q["name"]} {R.ROMAN[h.spells[k]]}', r.x + 54, r.centery, 23, 'b', INK, 'lm', fit=230)
+            text(s, f'{q["name"]} {R.ROMAN[h.spells[k]]}', r.x + 54, r.centery, 23, 'b', INK, 'lm', fit=r.w - 96)
             text(s, spell_price_now(h, k), r.right - 8, r.centery, 21, 'n', (40, 80, 160), 'rm')
-        text(s, 'Healing spells can also be used here: click on them.', 1207, 822, 20, 't', SOFT, 'mm')
 
     def lines(self, kind, k):
         g, h = self.game, self.h

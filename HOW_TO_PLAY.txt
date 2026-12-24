@@ -10,7 +10,8 @@ HOW TO START
 
 KEYS
   Arrows, W A S D or click   walk
-  Right mouse button         look around without moving
+  Right mouse button         look around without moving; in a fight, on a hero: attributes,
+                             equipment and spells
   Tab                        the whole map, as far as you have seen it
   F5                         save (anywhere except in combat)
   F9                         load
@@ -28,7 +29,11 @@ SAVING
 FIGHTS
   Attack, Spell or Item. The bar at the top shows whose turn comes next: more initiative
   means more turns. There is no running away.
-  The first row protects the second. Bows, spells and some of the masters' blows reach everybody.
+  Wait lets others go first: the hero acts half a turn later, once each turn.
+  The front row is the pair of heroes nearer to the enemy. While one of the two stands, blades and
+  claws do not reach the back row, and the same goes for the enemies. Bows, spells and some of the
+  masters' blows reach everybody. When a fight begins, the words Front and Back show who is where.
+  To change the order of the heroes: "Move up", on the page of each one.
   A blow can stun, and then the next turn is lost: the more of the whole health it takes, the
   more often. Poison never stuns, and a master is hardly ever stunned.
   Some enemies strike twice, or two heroes at once. No blow takes a percentage of the health:
@@ -37,6 +42,8 @@ FIGHTS
 
 MAGIC
   A spell always costs the same. Magic comes back slowly, so choose when to use it.
+  "Spells", on the page where the heroes are chosen, shows all of them: what they cost, what
+  they do, from which level, and which ones each class is best at.
   Intelligence gives more spell points. Spell power makes spells stronger, and also the
   creatures that you call: they depend on nothing else.
   Archers and wraiths strike from afar. The greatest ones are the dragon, the phoenix and the

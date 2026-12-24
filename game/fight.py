@@ -1,4 +1,4 @@
-"""The battle on screen: the party from behind, the enemies in front, the order of turns above and three commands below."""
+"""The battle on screen: the party from behind, the enemies in front, the order of turns above and the commands below."""
 import math
 import random
 
@@ -8,7 +8,8 @@ import battle as B
 import realm as W
 import rules as R
 import ui
-from ui import INK, RED, Button, Screen, text
+from party import PartyScreen, item_lines
+from ui import CREAM, INK, RED, SOFT, Button, Screen, text
 
 EL = dict(phys=(255, 236, 190), fire=(255, 146, 46), ice=(150, 220, 255), bolt=(255, 246, 150), poison=(150, 235, 90), holy=(255, 236, 150), dark=(200, 110, 255), heal=(150, 255, 150), arcane=(150, 180, 255), nature=(170, 240, 110))
 FXI = {'poison': 's_venom', 'stun': 's_hold', 'ini-': 's_slow', 'ini+': 's_haste', 'atk+': 's_bless', 'atk-': 's_curse', 'dfn+': 's_stoneskin', 'dfn-': 's_disintegrate', 'regen': 's_regrowth'}
@@ -17,8 +18,12 @@ CASTER = ('witch', 'ashmage', 'wraith', 'lich', 'witchmother', 'goblinmage', 'or
 ORB = dict(witch='poison', witchmother='poison', ashmage='fire', goblinmage='fire', orcmage='bolt', sorcerer='fire', legionmage='fire', icewitch='ice', flamepriest='fire', salamander='fire', eirik='ice', phoenix='fire')
 FLOAT = ('wraith', 'reaper', 'fire', 'gargoyle', 'ghostking', 'phoenix')
 GHOST = ('wraith', 'reaper', 'fire')
-HERO_SPOT = [(474, 846, .94), (662, 838, .94), (136, 880, 1.0), (300, 872, 1.0)]
-ALLY_SPOT = [(800, 772, .74), (560, 742, .66), (900, 790, .74), (660, 742, .66)]
+HERO_SPOT = [(520, 806, .90), (712, 796, .90), (118, 886, 1.0), (284, 878, 1.0)]       # the front row is the pair nearer to the enemies
+# One creature for each hero at most, so four places for each kind: in front, behind, and at the back of the land for the biggest ones, whose heads show between the heroes
+ALLY_SPOT = ([(846, 796, .74), (616, 712, .64), (408, 650, .58), (972, 804, .74)], [(386, 600, .54), (208, 606, .54), (58, 616, .55), (606, 602, .54)],
+             [(612, 588, .72), (410, 592, .72), (232, 596, .72), (790, 576, .72)])
+ROW = ('Front', (150, 34, 20)), ('Back', (36, 66, 128))
+TELL = 3.5              # seconds that those words stay over the heads
 PANEL = pygame.Rect(18, 776, 1564, 108)
 
 
@@ -29,11 +34,61 @@ class Fig:
         self.u, self.x, self.y, self.k, self.name, self.flip, self.hot = u, x, y, k, name, flip, hot
         self.dx = self.dy = self.shake = self.flash = self.rot = 0.0
         self.zoom, self.sq, self.hold = 1.0, 1.0, False      # size, height (1 standing, 0 flat), moved by the script
+        self.bar = 0                                         # the bar of health walks in with its owner; later it stays still
         self.tint, self.alpha, self.act = (255, 255, 255), 255 if u.alive else 0, 0.0
         self.hp, self.sp, self.fx, self.phase = u.hp, u.sp, dict(u.fx), random.random() * 6
         self.shown = u.hp                                    # the pale part of the bar follows the real one slowly
         self.dir = 1 if u.side == 0 else -1                  # where it looks
         self.hover = 8 * k if u.key in FLOAT else 0
+        self.tell = TELL
+
+
+def fx_words(fx):
+    """What is going on with a fighter: list of (icon, text)."""
+    return [('i/' + FXI[k], FXT[k] + (f' ({int(v[0])} each turn)' if k in ('poison', 'regen') else f' {int(v[0] * 100)}%' if k[-1] in '+-' else '') + (f', {v[1]} turns' if v[1] < 90 else '')) for k, v in fx.items() if k in FXT]
+
+
+class HeroSheet(PartyScreen):
+    """The page of the party in the middle of a battle, only to look at: what each hero is, wears and knows right now."""
+
+    def __init__(self, app, fight, n):
+        super().__init__(app, n, 'spells')
+        self.figs = [f for u, f in fight.figs.items() if u.hero]
+
+    fig = property(lambda s: next(f for f in s.figs if f.u.hero is s.h))
+
+    def build(self):
+        self.spells = sorted(self.h.spells, key=lambda k: (R.SPELLS[k]['tier'], R.SPELLS[k]['name']))
+        self.buttons = [Button((24, 784, 270, 60), 'Back to the fight', self.back, None, 'tan', (pygame.K_p, pygame.K_RETURN, pygame.K_SPACE))]
+        self.app.dirty = True
+
+    def click(self, pos):
+        q = self.find(pos)
+        if q and q[0] == 'hero':
+            self.pick(q[1])
+
+    def vital(self, h):
+        f = next(f for f in self.figs if f.u.hero is h)
+        return max(0, f.hp), f.sp
+
+    def value(self, k, n):
+        return int(round(self.fig.u.eff(k))) if k in ('atk', 'dfn', 'ini', 'pow') else n
+
+    def draw_right(self, s):
+        text(s, 'Spells', 860, 64, 34, 'b', RED, 'lm')
+        text(s, f'{int(self.vital(self.h)[1])} spell points', 1552, 64, 24, 't', (40, 70, 140), 'rm')
+        self.draw_spells(s)
+        a = fx_words(self.fig.fx)               # under the four cards
+        h = min(28, 134 // max(1, len(a)))
+        for n, (i, t) in enumerate(a):
+            y = 652 + n * h + h // 2
+            s.blit(ui.fitted(i, h - 4, h - 4), (28, y - h // 2 + 2))
+            text(s, t, 34 + h, y, 19, 't', CREAM, 'lm', ui.SH, fit=258 - h)
+
+    def lines(self, kind, k):
+        if kind == 'slot':
+            return item_lines(self.h.gear[k], self.h, None, True) if self.h.gear[k] else None
+        return super().lines(kind, k)
 
 
 class BattleScreen(Screen):
@@ -65,10 +120,11 @@ class BattleScreen(Screen):
         for n, u in enumerate([u for u in self.b.units if u.hero]):
             x, y, k = HERO_SPOT[n]
             self.figs[u] = Fig(u, x, y, k * .98, 'h/b_' + u.art, False, 'h/a_' + u.art)
+        self.cards = sorted(self.figs, key=lambda u: self.figs[u].x)        # below, the heroes are in the same order as in the picture
         self.free = {}
         foes = self.b.side(1)
         if self.b.boss:
-            self.free = {0: [(1470, 748), (815, 752)], 1: [(1475, 610), (868, 600)]}
+            self.free = {0: [(1470, 748), (925, 752)], 1: [(1475, 610), (896, 600)]}
             u = self.b.boss
             e, m = R.ENEMIES[u.key], self.meta[u.art]
             k = e.get('scale', 1.0) * 1.25
@@ -117,9 +173,12 @@ class BattleScreen(Screen):
         """A place for somebody who arrives in the middle of the fight."""
         m = self.meta[u.art]
         if u.side == 0:
-            used = [(f.x, f.y) for q, f in self.figs.items() if q.summoner and q.side == 0 and q.alive and q is not u]
-            x, y, k = next((p for p in ALLY_SPOT if (p[0], p[1]) not in used), ALLY_SPOT[0])
-            self.figs[u] = Fig(u, x, y, min(k, 330 / m['h'], 330 / m['w']), 'e/' + u.art, True)
+            used = [f.spot for q, f in self.figs.items() if q.summoner and q.side == 0 and q.alive and q is not u]
+            low = m['h'] < 250              # a wolf or a spider would be hidden among the heroes or by the panel
+            p = min(ALLY_SPOT[2 if m['big'] else u.row], key=lambda p: (p in used) * 4 + any(abs(p[0] - q[0]) < 100 for q in used) * 2 + (low and p[1] < 770))
+            y = min(p[1], 770) if low else p[1]
+            self.figs[u] = Fig(u, p[0] - 100 * (u.art == 'reddragon'), y, p[2] * min(1, 446 / m['h'], 446 / m['w']), 'e/' + u.art, True)      # the head of a dragon is far from its feet
+            self.figs[u].spot = p
             return
         used = [(f.x, f.y) for q, f in self.figs.items() if q.side == 1 and q.alive and q is not u]
         open_ = sorted(self.free.get(u.row, []), key=lambda p: any(abs(p[0] - q[0]) < 140 for q in used))      # not one behind the other
@@ -151,6 +210,7 @@ class BattleScreen(Screen):
             for u, f in self.figs.items():
                 f.hold = q < 1
                 f.dx, f.dy = (460 * (1 - q) ** 2, 0) if u.side else (-60 * (1 - q) ** 2, 300 * (1 - q) ** 2)
+                f.bar = f.dx
             yield 0
         if b.boss:
             self.say(b.boss.name)
@@ -360,6 +420,11 @@ class BattleScreen(Screen):
     def on_stunned(self, e, same):
         self.number('Cannot act', e['u'], (226, 214, 255), 34, (70, 40, 100))
         yield .45
+
+    def on_wait(self, e, same):
+        self.order = self.b.order(9)        # the hero moves to the right at once
+        self.number('Waits', e['u'], (255, 236, 190), 32, (96, 60, 24))
+        yield .3
 
     def on_say(self, e, same):
         self.say(e['text'], 2.6)
@@ -611,6 +676,8 @@ class BattleScreen(Screen):
     # -- time
     def update(self, dt):
         super().update(dt)
+        for f in self.figs.values():
+            f.tell = max(0, f.tell - dt)        # the same time to read at any speed
         sp = (1.0, 1.5, 2.2)[int(self.app.options.get('speed', 1))]
         dt *= sp if not self.app.test or not self.robot else sp
         self.dt = dt
@@ -670,8 +737,9 @@ class BattleScreen(Screen):
     def command(self, u):
         self.mode, self.menu, self.want = 'command', None, None
         lit = self.mode
-        a = [('Attack', 'u/ic_sword' if not u.ranged else 'u/ic_bow', self.attack, (pygame.K_a,), True), ('Spell', 'u/ic_flame', self.spells, (pygame.K_s,), bool(u.hero.spells)), ('Item', 'u/ic_bag', self.items, (pygame.K_i,), bool(self.b.potions))]
-        self.buttons = [Button((884 + n * 124, 786, 108, 64), '', f, i, 'gold' if n == 0 else 'brown', k, on, under=l, sound='click') for n, (l, i, f, k, on) in enumerate(a)]
+        a = [('Attack', 'u/ic_sword' if not u.ranged else 'u/ic_bow', self.attack, (pygame.K_a,), True), ('Spell', 'u/ic_flame', self.spells, (pygame.K_s,), bool(u.hero.spells)), ('Item', 'u/ic_bag', self.items, (pygame.K_i,), bool(self.b.potions)),
+             ('Wait', 'u/ic_glass', self.wait, (pygame.K_w,), self.b.later(u) is not None)]
+        self.buttons = [Button((884 + n * 91, 786, 83, 64), '', f, i, 'gold' if n == 0 else 'brown', k, on, under=l, sound='click') for n, (l, i, f, k, on) in enumerate(a)]
         if u.ranged and self.b.ammo.get('poison', 0) > 0:
             kind = self.arrow(u)
             for n, (k, i) in enumerate((('arrow', 'i/arrow'), ('poison', 'i/poison'))):
@@ -686,6 +754,9 @@ class BattleScreen(Screen):
     def pick_arrow(self, k):
         self.arrows[self.active] = k
         self.command(self.active)
+
+    def wait(self):
+        self.choice = ('wait',)
 
     def attack(self):
         if self.mode == 'target' and self.want[0] == 'attack':
@@ -763,7 +834,7 @@ class BattleScreen(Screen):
         if v not in targets:
             self.app.play('no')
             if v.side == 1:
-                self.say('Out of reach: the first row is in the way.', 1.4)
+                self.say('Out of reach: the front row is in the way.', 1.4)
             return
         self.app.play('click')
         if v.side == 1:
@@ -775,7 +846,7 @@ class BattleScreen(Screen):
         for n, u in enumerate(self.order[:9]):
             if u.alive and pygame.Rect(27 + n * 72, 25, 60, 68).collidepoint(pos):
                 return u
-        for n, u in enumerate([q for q in self.b.units if q.hero]):
+        for n, u in enumerate(self.cards):
             if pygame.Rect(26 + n * 208, 782, 204, 98).collidepoint(pos):
                 return u
         want = self.want[2] if self.want else None
@@ -830,9 +901,25 @@ class BattleScreen(Screen):
             from pages import MenuScreen
             self.app.push(MenuScreen(self.app, True))
 
+    def handle(self, e):
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 3 and self.mode in ('command', 'wait'):      # while choosing something, that button goes back
+            u = self.unit_at(e.pos)
+            if u and u.hero:
+                self.look(u)
+                return
+        super().handle(e)
+
+    def look(self, u):
+        """The page of a hero. Nothing can be changed there and it takes no time."""
+        self.app.play('click')
+        self.app.push(HeroSheet(self.app, self, self.game.party.index(u.hero)))
+
     def key(self, k, e):
         if k == pygame.K_ESCAPE:
             self.back()
+            return
+        if k == pygame.K_p:                     # the same key that opens that page on the road
+            self.look(self.active if self.active and self.active.hero else next(u for u in self.b.units if u.hero))
             return
         if self.mode == 'target':
             a = sorted([v for v in self.want[2]], key=lambda v: self.figs[v].x)
@@ -883,6 +970,11 @@ class BattleScreen(Screen):
         for u, f in self.figs.items():
             if u.alive and u.side == 1 and not u.boss or u.summoner and u.alive:
                 self.tag(s, u, f)
+        for u, f in self.figs.items():
+            if f.tell > 0 and u.alive:
+                c = ui.keep(('row', u.row), lambda: _plate(*ROW[u.row]))
+                c.set_alpha(int(255 * min(1, f.tell / .4, (TELL - f.tell) / .3)))
+                s.blit(c, self.plate(u))
         for n in self.nums:
             a = 255 if n[3] < .7 else int(255 * max(0, 1 - (n[3] - .7) / .45))
             k = min(1, n[3] / .12)
@@ -907,6 +999,18 @@ class BattleScreen(Screen):
             self.draw_menu(s)
         elif self.hover and self.mode != 'wait' and self.app.top is self:
             self.about(s, self.hover)
+
+    def plate(self, u):
+        """Where the word of a fighter goes: over the head, or over the bar of health."""
+        f = self.figs[u]
+        if u.hero or u.boss:                    # a staff or a sword in the air is not the head; the head of a dragon is not over its feet
+            m, q = self.meta[f.name.split('/')[1]], ui.scaled(f.name, f.k, f.flip)
+            top = ui.keep(('head', f.name, round(f.k, 3)), lambda: q.subsurface(pygame.Rect(m['ax'] * f.k - 16, 0, 33, q.get_height()).clip(q.get_rect())).get_bounding_rect(60).y)
+            y = max(112, f.y + f.dy - m['ay'] * f.k + (top if top < q.get_height() * .4 else 0)) - 4 - 2 * f.hover
+        else:
+            y = max(112, self.box(f)[0].y - 12) - 6 - 27 * any(k in FXI for k in f.fx)
+        c = ui.font('b', 23).size(ROW[u.row][0])[0] + 30
+        return pygame.Rect(round(f.x + f.dx - c / 2), y - 33, c, 33)
 
     def _title(self, t, w):
         c = pygame.Surface((w + 24, 74), pygame.SRCALPHA)
@@ -1003,7 +1107,7 @@ class BattleScreen(Screen):
     def tag(self, s, u, f):
         """Small health bar over an enemy or a summoned creature."""
         r, _ = self.box(f)
-        x, y = int(f.x), max(112, r.y - 12)
+        x, y = int(f.x + f.bar), max(112, r.y - 12)
         w = 96
         pygame.draw.rect(s, (40, 22, 18), (x - w // 2 - 2, y - 2, w + 4, 12))
         n = int(w * max(0, f.shown) / u.maxhp)
@@ -1030,7 +1134,10 @@ class BattleScreen(Screen):
                 s.blit(ui.face(u.art, 60, 68, 2), (x, 25))
             else:
                 s.blit(ui.foe_face(u.art, 60, 68, u.side == 0), (x, 25))
-            ui.frame(s, 'lit4' if n == 0 else 'red4' if u.side == 1 else 'blue4', (x, 25, 60, 68))
+            if n == 0:
+                ui.frame(s, 'lit8', (x + 2, 27, 56, 64))
+            else:
+                ui.frame(s, 'red4' if u.side == 1 else 'blue4', (x, 25, 60, 68))
             if u.side == 1 and not u.boss and sum(1 for q in self.b.units if q.side == 1 and q.name == u.name) > 1:
                 text(s, u.tag, x + 57, 92, 18, 'n', (255, 246, 220), 'rb', out=(60, 24, 18, 2))
         u = self.b.boss
@@ -1047,10 +1154,10 @@ class BattleScreen(Screen):
 
     def panel(self, s):
         ui.panel(s, PANEL, 'sand', 'gold9')
-        for n, u in enumerate([q for q in self.b.units if q.hero]):
+        for n, u in enumerate(self.cards):
             x, f = 30 + n * 208, self.figs[u]
             s.blit(ui.face(u.art, 74, 86, 2, f.hp <= 0), (x, 787))
-            ui.frame(s, 'lit4' if self.active is u else 'red4' if f.flash > .3 else 'gold3', (x, 787, 74, 86))
+            ui.frame(s, 'lit8' if self.active is u else 'red4' if f.flash > .3 else 'gold3', (x, 787, 74, 86))
             text(s, u.name, x + 86, 784, 27, 'b', INK if self.active is not u else (150, 40, 20), fit=108)
             ui.bar(s, x + 86, 822, 108, 19, f.hp, u.maxhp, 'hp' if 'poison' not in f.fx else 'poison', label=str(int(math.ceil(max(0, f.hp)))) if f.hp > 0 else 'Fallen', size=15, ghost=f.shown)
             ui.bar(s, x + 86, 845, 108, 17, f.sp, u.maxsp, 'sp', label=str(int(f.sp)), size=14)
@@ -1070,6 +1177,8 @@ class BattleScreen(Screen):
 
     def hint(self, u):
         b = self.b
+        if self.hot and self.hot.under == 'Wait':
+            return 'Wait', self.wait_text(u)
         if self.mode == 'target':
             w = self.want
             name = 'Attack' if w[0] == 'attack' else R.SPELLS[w[1]]['name'] if w[0] == 'spell' else R.POTIONS[w[1]]['name']
@@ -1078,8 +1187,21 @@ class BattleScreen(Screen):
             n = b.ammo.get('arrow', 0) + b.ammo.get('poison', 0)
             return u.name + "'s turn", f'Arrows left: {b.ammo.get("arrow", 0)}' + (f', poisoned: {b.ammo["poison"]}.' if b.ammo.get('poison') else '.') if n else 'No arrows left! Very weak shots.'
         if u.row == 1 and any(q.row == 0 for q in b.side(0)):
-            return u.name + "'s turn", 'From the second row a melee attack does only 60%.'
+            return u.name + "'s turn", f'From the back row a melee attack does only {B.MELEE_BACK:.0%}.'
         return u.name + "'s turn", 'Click an enemy to attack it, or choose below.'.replace('below', 'a command')
+
+    def wait_text(self, u):
+        """Who will act before, if this hero waits."""
+        t = self.b.later(u)
+        if t is None:
+            return 'You have already waited: now it is time to act.' if u.waited else 'Nobody else acts before your next turn.'
+        a = list(dict.fromkeys(q.name.split(',')[0] for q in sorted((q for q in self.b.units if q.alive and q is not u and self.b.when(q) < t), key=self.b.when)))
+        for n in range(len(a), 0, -1):              # as many names as there is room for
+            q = a[:n] + [f'{len(a) - n} more'] * (n < len(a))
+            s = 'Acts later, after ' + ' and '.join([', '.join(q[:-1])] * (len(q) > 1) + q[-1:]) + '.'
+            if len(ui.wrap(s, 't', 20, 286)) < 3:
+                break
+        return s
 
     def draw_menu(self, s):
         m = self.menu
@@ -1106,9 +1228,9 @@ class BattleScreen(Screen):
         """What is known about the fighter under the mouse."""
         f, b, a = self.figs[u], self.b, self.active
         L = [(f'{u.name}, level {u.level}', 25, 'b', INK), (f'{int(math.ceil(max(0, f.hp)))} of {u.maxhp} health', 21, 't', INK)]
-        for k, v in f.fx.items():
-            if k in FXT:
-                L.append((FXT[k] + (f' ({int(v[0])} each turn)' if k in ('poison', 'regen') else f' {int(v[0] * 100)}%' if k[-1] in '+-' else '') + (f', {v[1]} turns' if v[1] < 90 else ''), 20, 't', (120, 60, 20)))
+        L += [(t, 20, 't', (120, 60, 20)) for _i, t in fx_words(f.fx)]
+        if u.hero and self.mode in ('command', 'wait'):
+            L.append(('Right button: attributes, equipment and spells.', 19, 't', SOFT))
         if u.side == 1 and a and a.hero:
             weak = [R.ELEMENT[k] for k, v in u.res.items() if v > 1.05]
             safe = [R.ELEMENT[k] for k, v in u.res.items() if v < .6]
@@ -1130,6 +1252,14 @@ class BattleScreen(Screen):
                 L.append(('Out of reach for a melee attack', 21, 'b', RED))
         p = self.app.mouse()
         ui.tooltip(s, (p[0], min(p[1], 640)), L, 380)
+
+
+def _plate(t, color):
+    w = ui.font('b', 23).size(t)[0] + 22
+    c = pygame.Surface((w + 8, 33), pygame.SRCALPHA)
+    ui.panel(c, (4, 2, w, 29), 'parch', 'gold3', False, 5)
+    text(c, t, 4 + w / 2, 16, 23, 'b', color, 'mm')
+    return c
 
 
 def _turn(s, ax, ay, a):

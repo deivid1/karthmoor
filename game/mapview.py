@@ -731,20 +731,21 @@ def _ghost(name, k):
     return q
 
 
-def hero_card(s, r, h, n, out=True, lit=False):
-    """Portrait, level, health and spell points of a hero."""
+def hero_card(s, r, h, n, out=True, lit=False, now=None):
+    """Portrait, level, health and spell points of a hero. now: those two in the middle of a battle."""
+    hp, sp = now or (h.hp, h.sp)
     fr = 'gold5' if out else 'bras4'
     ui.panel(s, r, ('wine' if out else 'brown') if not lit else 'amber', fr, False, n)
-    s.blit(ui.face(h.cls, 100, r.h - 12, n, not h.alive), (r.x + 6, r.y + 6))
+    s.blit(ui.face(h.cls, 100, r.h - 12, n, hp <= 0), (r.x + 6, r.y + 6))
     ui.frame(s, 'gold3', (r.x + 6, r.y + 6, 100, r.h - 12))
     x, w = r.x + 118, r.w - 126
     text(s, h.name, x, r.y + 5, 28, 'b', GOLD if h.free or h.picks else CREAM, sh=ui.SH, fit=w)
     text(s, f'{R.CLASSES[h.cls]["name"]}, level {h.level}', x, r.y + 38, 19, 't', PALE, sh=ui.SH, fit=w)
-    if h.alive:
-        ui.bar(s, x, r.y + 66, w, 18, h.hp, h.maxhp, 'hp')
+    if hp > 0:
+        ui.bar(s, x, r.y + 66, w, 18, hp, h.maxhp, 'hp')
     else:
         text(s, 'Fallen', x + w / 2, r.y + 75, 22, 'b', (255, 130, 110), 'mm', ui.SH)
-    ui.bar(s, x, r.y + 88, w, 18, h.sp if h.alive else 0, h.maxsp, 'sp')
+    ui.bar(s, x, r.y + 88, w, 18, sp if hp > 0 else 0, h.maxsp, 'sp')
     if h.free or h.picks:
         text(s, 'Level up!', x + w / 2, r.y + 121, 21, 'b', (255, 240, 160), 'mm', ui.SH)
     else:

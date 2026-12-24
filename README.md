@@ -30,7 +30,7 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 
 - 8 classes to build your party, balanced so that none is better than the others in the long run, 38 spells and 16 equipment sets.
 - 8 lands, 15 dungeons and 86 kinds of enemies, 23 of them bosses with a name of their own.
-- Initiative decides who acts and how often. Three commands: attack, spell and item. A heavy blow can stun.
+- Initiative decides who acts and how often. Four commands: attack, spell, item and wait. A heavy blow can stun.
 - Magic is scarce. Ten creatures can be summoned, up to a dragon, a phoenix or the Skeleton King.
 - Locked chests with traps: the harder the lock, the better the treasure and the worse the explosion.
 - Loading a game does not change what a chest, a night or a quick fight will bring. Only the fights you play yourself are different every time.

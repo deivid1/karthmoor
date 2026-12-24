@@ -1,13 +1,15 @@
 """Turn-based battles without drawing: time bar, attacks, spells, items, enemy minds and quick combat.
 Every action returns a list of events (dicts) that the battle screen animates one by one."""
+import math
 import random
 
 import rules as R
 
 QUICK_ENEMY = 1.15          # x health and x attack: about 30% stronger overall
 DAZE = .55                  # chance that a blow costs the next turn, for each part of the whole health that it takes: half the health, one in four
-MELEE_BACK = .85     # strength of a blow given from the second row
-REACH = .6           # masters are big: this share of their blows can fall on anybody, not only on the first row
+WAIT = .5                   # part of a turn that is put off by waiting
+MELEE_BACK = .85     # strength of a blow given from the back row
+REACH = .6           # masters are big: this share of their blows can fall on anybody, not only on the front row
 
 
 class Unit:
@@ -31,6 +33,7 @@ class Unit:
         self.called = 0
         self.reborn = False
         self.dazed = False          # has just lost a turn: nobody can take another one from it until it acts
+        self.waited = False         # has let others go first: it is still the same turn, only later
         self.raised = False         # a hero comes back from the dead only once in each fight
         self.time = 0.0
         self.big = False
@@ -103,7 +106,7 @@ class Battle:
         return [u for u in self.units if u.side == s and (u.alive or not alive)]
 
     def front(self, s):
-        """Those who can be reached with a blade. Summoned creatures fight in the first row, but they do not hold it: with no hero left there, nobody is safe behind."""
+        """Those who can be reached with a blade. Summoned creatures fight in the front row, but they do not hold it: with no hero left there, nobody is safe behind."""
         a = self.side(s)
         f = [u for u in a if u.row == 0]
         return f if any(not u.summoner for u in f) else a
@@ -123,9 +126,19 @@ class Battle:
     def won(self):
         return any(u.alive for u in self.units if u.hero) and not self.side(1)
 
+    def when(self, u):
+        """The moment in which u can act: whoever is stunned loses a turn before."""
+        return u.time + (u.fx['stun'][1] * u.delay() if 'stun' in u.fx else 0)
+
+    def later(self, u):
+        """The moment to which u can put off its turn: half a turn, or just after the next one if nobody acts before that, but never as far as its own next turn.
+        None when there is nobody to wait for, or when it has already waited: then it has to act."""
+        t = min((self.when(q) for q in self.units if q.alive and q is not u), default=math.inf)
+        return None if u.waited or t >= u.time + u.delay() else max(u.time + u.delay() * WAIT, t + 1e-6)
+
     def order(self, n=10):
         """Next n turns, for the bar at the top. Whoever is stunned moves to the right at once: only the turns in which somebody can act are here."""
-        t = [[u.time + (u.fx['stun'][1] * u.delay() if 'stun' in u.fx else 0), i, u] for i, u in enumerate(self.units) if u.alive]
+        t = [[self.when(u), i, u] for i, u in enumerate(self.units) if u.alive]
         out = []
         while t and len(out) < n:
             q = min(t, key=lambda a: (a[0], a[1]))
@@ -167,12 +180,12 @@ class Battle:
 
     def _die(self, d, ev):
         e = R.ENEMIES.get(d.key) if d.key else None
+        d.fx, d.charge, d.dazed, d.waited = {}, None, False, False      # whoever comes back begins again: nothing of what was going on stays
         if e and e.get('rebirth') and not d.reborn:
-            d.reborn, d.hp, d.fx, d.charge = True, d.maxhp * e['rebirth'], {}, None
+            d.reborn, d.hp = True, d.maxhp * e['rebirth']
             d.fx['atk+'], d.fx['ini+'] = [.22, 999], [.22, 999]
             ev.append(dict(t='rebirth', u=d, text=e.get('reborn', 'The last flame refuses to die!'), el='fire' if e.get('final') or d.summoner else 'dark'))
             return
-        d.fx, d.charge = {}, None
         ev.append(dict(t='die', u=d))
         if d.side == 1:
             self.dead_foes.append((d.key, d.level))
@@ -209,12 +222,24 @@ class Battle:
         u = min(a, key=lambda q: q.time)
         self.clock = u.time
         ev = []
-        u.turns += 1
+        if not u.waited:                            # after waiting it is still the same turn: poison and rest have been counted already
+            u.turns += 1
+            self._pass(u, ev)
+            if not u.alive:
+                return None, ev
         self.dice(u)
+        if 'stun' in u.fx:
+            ev.append(dict(t='stunned', u=u))
+            self._end(u)
+            return None, ev
+        return u, ev
+
+    def _pass(self, u, ev):
+        """What time does to somebody, once each turn."""
         if 'poison' in u.fx:
             self._damage(u, max(1, int(round(u.fx['poison'][0]))), 'poison', ev)
             if not u.alive:
-                return None, ev
+                return
         g = (u.fx['regen'][0] if 'regen' in u.fx else 0) + u.reg
         if g >= 1 and u.hp < u.maxhp:
             self._heal(u, g, ev)
@@ -222,14 +247,9 @@ class Battle:
                 ev[-1]['quiet'] = True
         if u.maxsp:
             u.sp = min(u.maxsp, u.sp + u.spreg)
-        if 'stun' in u.fx:
-            ev.append(dict(t='stunned', u=u))
-            self._end(u)
-            return None, ev
-        u.dazed = False
-        return u, ev
 
     def _end(self, u):
+        u.waited = False
         for k in list(u.fx):
             u.fx[k][1] -= 1
             if u.fx[k][1] <= 0:
@@ -239,6 +259,10 @@ class Battle:
     def act(self, u, action):
         """action: ('attack', target, ammo) | ('spell', id, target) | ('item', id, target) | ('move', move dict, target) | ('wait',)"""
         ev, k = [], action[0]
+        if k == 'wait':                             # nothing ends: the same turn, a little later
+            u.time, u.waited = self.later(u), True
+            return [dict(t='wait', u=u)]
+        u.dazed = False
         if k == 'attack':
             self._attack(u, action[1], ev, action[2] if len(action) > 2 else None)
             if u.key and u.alive and self.rng.random() < R.ENEMIES[u.key].get('twice', 0):     # some creatures strike again at once, the same enemy or another
@@ -553,6 +577,7 @@ class Battle:
     def do_think(self, u):
         a = self.think(u)
         if a[0] == 'say':
+            u.dazed = False
             self._end(u)
             return [dict(t='say', u=u, text=a[1])]
         return self.act(u, a)

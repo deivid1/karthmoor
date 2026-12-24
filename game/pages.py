@@ -13,6 +13,7 @@ from party import ArmsScreen, InnScreen, LevelScreen, MagicScreen, NameScreen, P
 from ui import CREAM, GOLD, INK, RED, SOFT, Button, Screen, text
 
 OKAY = (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER)
+STRONG = (222, 230, 178), (140, 162, 84)       # behind the spells that a class is best at: inside and border
 
 
 # ------------------------------------------------------------------------------------------------ going from one place to another
@@ -115,6 +116,13 @@ NAMES = dict(knight=['Roland', 'Edric', 'Gwenda'], paladin=['Aldric', 'Seren', '
              cleric=['Elia', 'Osric', 'Mabel'], necro=['Vesper', 'Mortimer', 'Sable'])
 
 
+EVERY = {1: 'a new spell every level', 2: 'a new spell every second level', 3: 'a new spell every third level'}
+
+
+def first_spell(k):
+    return ' and '.join(R.SPELLS[q]['name'] for q in R.Hero(k).spells)
+
+
 class CreateScreen(Screen):
     still = True
     music = 'title'
@@ -122,7 +130,7 @@ class CreateScreen(Screen):
 
     def __init__(self, app):
         super().__init__(app)
-        self.party, self.at = [], None
+        self.party, self.at, self.k = [], None, 'cleric'        # at: under the mouse; k: the one described below
         for c in ('knight', 'rogue', 'mage', 'cleric'):
             self.add(c)
 
@@ -141,7 +149,8 @@ class CreateScreen(Screen):
                 self.buttons.append(Button((1436, y + 4, 118, 38), 'Move up', lambda n=n: self.lift(n), None, 'tan', size=19))
             self.buttons.append(Button((1436, y + 47, 118, 38), 'Rename', lambda n=n: self.app.push(NameScreen(self.app, self.party[n])), None, 'tan', size=19))
             self.buttons.append(Button((1436, y + 90, 118, 38), 'Dismiss', lambda n=n: self.drop(n), None, 'brown', size=19))
-        self.buttons += [Button((1072, 712, 236, 56), 'By chance', self.chance, None, 'brown'), Button((1318, 712, 236, 56), 'Back', self.back, None, 'tan'),
+        self.buttons += [Button((1072, 712, 154, 56), 'By chance', self.chance, None, 'brown', size=22), Button((1236, 712, 154, 56), 'Spells', lambda: self.app.push(SpellsScreen(self.app, self.k)), None, 'brown', pygame.K_s, size=22),
+                         Button((1400, 712, 154, 56), 'Back', self.back, None, 'tan', size=22),
                          Button((1072, 780, 482, 76), 'Begin the adventure' + (f' (+{R.CHEAT} levels)' if self.app.options['cheat'] else ''), self.begin, None, 'gold', OKAY, len(self.party) == 4, size=30, lit=len(self.party) == 4)]
         self.app.dirty = True
 
@@ -174,6 +183,7 @@ class CreateScreen(Screen):
 
     def move(self, pos):
         self.at = next((k for n, k in enumerate(R.CLASSES) if self.card(n).collidepoint(pos)), None)
+        self.k = self.at or self.k
 
     def click(self, pos):
         self.move(pos)
@@ -198,14 +208,13 @@ class CreateScreen(Screen):
             pygame.draw.rect(s, (112, 58, 40) if self.at != k else (168, 84, 44), (r.x, r.bottom - 44, r.w, 44))
             text(s, c['name'], r.centerx, r.bottom - 22, 28, 'b', CREAM if self.at != k else GOLD, 'mm', ui.SH)
             ui.frame(s, 'lit4' if self.at == k else 'gold5', r)
-        k = self.at or (self.party[-1].cls if self.party else 'knight')
+        k = self.k
         c = R.CLASSES[k]
         text(s, c['name'], 52, 668, 32, 'b', RED)
         text(s, c['text'], 52 + ui.font('b', 32).size(c['name'])[0] + 16, 676, 24, 'm', SOFT)
         y = ui.para(s, c['gift'], 52, 702, 950, 24, 'b', INK, 1.0)
         arm = ('robes only', 'up to leather', 'any armor')[c['armor']] + (' and shields' if c['shield'] else '')
-        sp = {1: 'a new spell every level', 2: 'a new spell every second level', 3: 'a new spell every third level'}[c['every']]
-        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {sp}.', 52, y - 3, 22, 't', INK, fit=950)
+        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {first_spell(k)} at the beginning, {EVERY[c["every"]]}.', 52, y - 3, 22, 't', INK, fit=950)
         for n, q in enumerate(R.POINT):         # what they have at the beginning, and what every level gives them
             x = 108 + n * 119.7
             if n % 2 == 0:
@@ -230,6 +239,83 @@ class CreateScreen(Screen):
                 text(s, '?', r.centerx, r.centery, 60, 'title', (150, 118, 80), 'mm')
                 text(s, 'Choose somebody', 1204, y + 66, 24, 't', SOFT, 'lm')
         self.draw_buttons(s)
+
+
+class SpellsScreen(Screen):
+    """Every spell of the game, in the order in which they can be learned, as one class sees them: a help to choose the heroes."""
+    still = True
+
+    def __init__(self, app, k):
+        super().__init__(app)
+        self.k, self.at = k, None
+        self.buttons = [Button((660, 812, 280, 50), 'Back', self.back, None, 'tan', OKAY)]
+
+    def face(self, n):
+        return pygame.Rect(806 + n * 94, 42, 66, 72)
+
+    def back(self):
+        self.app.play('click')
+        self.app.pop()
+
+    def move(self, pos):
+        self.at = next((k for n, k in enumerate(R.CLASSES) if self.face(n).inflate(20, 40).collidepoint(pos)), None)
+
+    def click(self, pos):
+        self.move(pos)
+        if self.at:
+            self.app.play('click')
+            self.k = self.at
+
+    def key(self, k, e):
+        if k in (pygame.K_LEFT, pygame.K_RIGHT):
+            a = list(R.CLASSES)
+            self.k = a[(a.index(self.k) + (1 if k == pygame.K_RIGHT else -1)) % len(a)]
+        elif k == pygame.K_ESCAPE:
+            self.back()
+
+    def draw(self, s):
+        c, h = R.CLASSES[self.k], R.Hero(self.k)
+        name = c['name'].lower()
+        s.blit(ui.img('u/tex_red'), (0, 0))
+        ui.panel(s, (24, 24, 1552, 852), 'parch', 'gold9')
+        text(s, 'Spells', 56, 64, 46, 'title', RED, 'lm')
+        ui.para(s, f'{c["name"]}: {first_spell(self.k)} and {h.maxsp} spell points at the beginning, {EVERY[c["every"]]}. {R.SCHOOL_NAME[c["school"]]} spells are 20% stronger.', 58, 96, 700, 22, 't', INK, 1.0)
+        for n, (k, q) in enumerate(R.CLASSES.items()):
+            r = self.face(n)
+            s.blit(ui.face(k, r.w, r.h, n), r)
+            ui.frame(s, 'lit8' if k == self.k else 'lit4' if k == self.at else 'gold3', r)
+            text(s, q['name'], r.centerx, 134, 18, 'b', RED if k == self.k else INK, 'mm')
+        for t in R.TIER_LEVEL:
+            x, y = 42 + (t - 1) * 218, 182
+            text(s, f'From level {R.TIER_LEVEL[t]}', x + 105, 167, 24, 'b', RED, 'mm')
+            for k, q in R.SPELLS.items():
+                if q['tier'] == t:
+                    y = self.cell(s, k, q, x, y, q['school'] == c['school'], k in h.spells)
+        y = 837
+        pygame.draw.rect(s, STRONG[0], (52, y - 11, 22, 22))
+        pygame.draw.rect(s, STRONG[1], (52, y - 11, 22, 22), 2)
+        text(s, f'20% stronger for a {name}', 82, y, 20, 't', INK, 'lm')
+        ui.frame(s, 'lit4', (340, y - 9, 18, 18))
+        text(s, 'known at the beginning', 370, y, 20, 't', INK, 'lm')
+        r = text(s, 'Like this:', 972, y, 20, 'b', DARK['legendary'], 'lm')
+        r = text(s, 'only sold in magic shops.', r.right + 7, y, 20, 't', INK, 'lm')
+        text(s, 'Any hero can learn any spell.', r.right + 14, y, 20, 'b', INK, 'lm')
+        self.draw_buttons(s)
+
+    def cell(self, s, k, q, x, y, strong, known):
+        """One spell. Returns the y for the next one."""
+        lh = ui.font('t', 17).get_linesize() * .92
+        r = pygame.Rect(x, y, 210, 42 + int(lh * len(ui.wrap(q['text'], 't', 17, 200))))
+        if strong:
+            pygame.draw.rect(s, STRONG[0], r)
+            pygame.draw.rect(s, STRONG[1], r, 2)
+        if known:
+            ui.frame(s, 'lit4', r.inflate(-6, -6))
+        s.blit(ui.scaled('i/s_' + k, 34 / 84), (x + 5, y + 5))
+        text(s, q['name'], x + 45, y + 2, 20, 'b', DARK['legendary'] if q['rare'] else INK, fit=160)
+        text(s, f'{q["cost"]} spell points', x + 45, y + 22, 17, 't', (40, 80, 160))
+        ui.para(s, q['text'], x + 6, y + 39, 200, 17, 't', INK, .92)
+        return r.bottom + 4
 
 
 class StoryScreen(Screen):
@@ -1048,7 +1134,7 @@ class CheatScreen(Sheet):
 HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the right button to look around. Tab shows the whole map, as far as you have seen it. Every step takes time.'),
         ('Enemies', 'Point at them to see how many they are and how dangerous they look. They stay there and never change with your level: leave the strong ones, fight on the roads to grow, and come back. The stronger, the better they pay.'),
         ('Saving', 'F5 saves, anywhere but in a fight. F9 loads, at any time. The game also saves itself just before every fight and every chest. Loading does not change what a chest, a night or a quick fight will bring. Only the fights that you play yourself are different every time.'),
-        ('Fighting', 'Attack, Spell or Item. More initiative means more turns. The first row protects the second, but masters sometimes reach over it; bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. If one hero is still standing, you win.'),
+        ('Fighting', 'Attack, Spell or Item; or Wait, to act half a turn later. More initiative means more turns. The front row, the two heroes nearer to the enemy, protects the back row while one of them stands; but masters sometimes reach over it, and bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. The right button on a hero shows attributes, equipment and spells. If one hero is still standing, you win.'),
         ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A hero can be brought back only once in each fight.'),
         ('Chests', 'If the lock wins, the chest explodes. Hard locks guard better treasures and make worse explosions. A chest well above your level wakes up its own guardians. Thieves have the best hands.'),
         ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads. Magic shops heal and raise the dead, for a price.'),

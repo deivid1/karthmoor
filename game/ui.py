@@ -595,9 +595,9 @@ class App:
         if not save:
             from pages import load_game
             load_game(self, 'quick')
-        elif getattr(self.top, 'nosave', ''):
+        elif self.nosave:
             self.play('no')
-            self.note(self.top.nosave)
+            self.note(self.nosave)
         else:
             self.game.save('quick')
             self.play('save')
@@ -605,6 +605,7 @@ class App:
 
     # -- pages
     top = property(lambda s: s.pile[-1] if s.pile else None)
+    nosave = property(lambda s: next((p.nosave for p in reversed(s.pile) if getattr(p, 'nosave', '')), ''))      # why the game cannot be saved now
 
     def push(self, page, fade=False):
         self.pile.append(page)

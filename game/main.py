@@ -55,7 +55,7 @@ def main():
             if time.time() - last < 5:
                 raise
             last = time.time()
-            if app.game and not getattr(app.top, 'nosave', ''):     # before every fight it is saved anyway
+            if app.game and not app.nosave:     # before every fight it is saved anyway
                 try:
                     app.game.save('rescue')
                 except Exception:           # noqa: BLE001
