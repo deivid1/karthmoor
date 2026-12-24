@@ -5,7 +5,6 @@ import time
 
 import pygame
 
-import battle as B
 import realm as W
 import rules as R
 import ui
@@ -14,7 +13,6 @@ from party import ArmsScreen, InnScreen, LevelScreen, MagicScreen, NameScreen, P
 from ui import CREAM, GOLD, INK, RED, SOFT, Button, Screen, text
 
 OKAY = (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER)
-LAND_LINE = 'You step inside. Somebody is waiting: '
 
 
 # ------------------------------------------------------------------------------------------------ going from one place to another
@@ -29,6 +27,8 @@ def load_game(app, slot):
         return False
     app.game = g
     app.reset(MapScreen(app))
+    if g.pending:                           # saved in the middle of a surprise: they are still there
+        app.push(EncounterScreen(app, None, g.pending))
     app.play('door')
     return True
 
@@ -42,25 +42,26 @@ def fight(app, foe, group, quick=False, ambush=0, scene=None):
     """Saves, fights and shows how it ended. The encounter page is on top when this is called."""
     from fight import BattleScreen, scene_of
     g = app.game
-    g.save('auto')
-    b = g.battle(group, quick, ambush)
+    if not ambush:                          # a camp was saved before going to sleep: trying again must not give the rest for free
+        g.save('auto')
+    b = g.battle(group, quick, ambush, foe)
     if quick:
         before = [(h, h.hp, h.sp) for h in g.party]
         pots, ammo = dict(g.potions), dict(g.ammo)
         b.run()
         used = dict(turns=sum(u.turns for u in b.units), before=before, pots={k: v - g.potions.get(k, 0) for k, v in pots.items() if v > g.potions.get(k, 0)}, ammo=sum(ammo.values()) - sum(g.ammo.values()))
-        after(app, foe, group, b, used)
+        after(app, foe, group, b, used, ambush)
     else:
-        app.swap(BattleScreen(app, b, scene or scene_of(g), lambda q: after(app, foe, group, q)), True)
+        app.swap(BattleScreen(app, b, scene or scene_of(g), lambda q: after(app, foe, group, q, None, ambush)), True)
 
 
-def after(app, foe, group, b, used=None):
+def after(app, foe, group, b, used=None, camp=0):
     g = app.game
     if not b.won:
-        app.swap(DefeatScreen(app, group), True)
+        app.swap(DefeatScreen(app, foe, camp, used is not None), True)
         return
     boss = foe and foe.get('boss')
-    L = g.reward(group)
+    L = g.reward(group, foe, camp)
     if foe:
         g.clear(foe)
     if boss and W.DUNGEONS[g.where].get('rune'):
@@ -141,7 +142,7 @@ class CreateScreen(Screen):
             self.buttons.append(Button((1436, y + 47, 118, 38), 'Rename', lambda n=n: self.app.push(NameScreen(self.app, self.party[n])), None, 'tan', size=19))
             self.buttons.append(Button((1436, y + 90, 118, 38), 'Dismiss', lambda n=n: self.drop(n), None, 'brown', size=19))
         self.buttons += [Button((1072, 712, 236, 56), 'By chance', self.chance, None, 'brown'), Button((1318, 712, 236, 56), 'Back', self.back, None, 'tan'),
-                         Button((1072, 780, 482, 76), 'Begin the adventure', self.begin, None, 'gold', OKAY, len(self.party) == 4, size=30, lit=len(self.party) == 4)]
+                         Button((1072, 780, 482, 76), 'Begin the adventure' + (f' (+{R.CHEAT} levels)' if self.app.options['cheat'] else ''), self.begin, None, 'gold', OKAY, len(self.party) == 4, size=30, lit=len(self.party) == 4)]
         self.app.dirty = True
 
     def lift(self, n):
@@ -199,15 +200,20 @@ class CreateScreen(Screen):
             ui.frame(s, 'lit4' if self.at == k else 'gold5', r)
         k = self.at or (self.party[-1].cls if self.party else 'knight')
         c = R.CLASSES[k]
-        text(s, c['name'], 52, 686, 32, 'b', RED)
-        text(s, c['text'], 52 + ui.font('b', 32).size(c['name'])[0] + 16, 694, 24, 'm', SOFT)
-        y = ui.para(s, c['gift'], 52, 726, 950, 24, 'b', INK, 1.0)
+        text(s, c['name'], 52, 668, 32, 'b', RED)
+        text(s, c['text'], 52 + ui.font('b', 32).size(c['name'])[0] + 16, 676, 24, 'm', SOFT)
+        y = ui.para(s, c['gift'], 52, 702, 950, 24, 'b', INK, 1.0)
         arm = ('robes only', 'up to leather', 'any armor')[c['armor']] + (' and shields' if c['shield'] else '')
         sp = {1: 'a new spell every level', 2: 'a new spell every second level', 3: 'a new spell every third level'}[c['every']]
-        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {sp}.', 52, y + 2, 22, 't', INK, fit=950)
-        b = c['base']
-        text(s, f'Health {b["hp"]}   Attack {b["atk"]}   Defense {b["dfn"]}   Initiative {b["ini"]}   Intelligence {b["int"]}   Spell Power {b["pow"]}   Open locks {c["lock"][0]}', 52, y + 34, 21, 't', (40, 84, 150), fit=950)
-        text(s, 'The first two stand in front, the other two behind: swords in front, bows and magic behind.', 527, 852, 20, 't', SOFT, 'mm')
+        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {sp}.', 52, y - 3, 22, 't', INK, fit=950)
+        for n, q in enumerate(R.POINT):         # what they have at the beginning, and what every level gives them
+            x = 108 + n * 119.7
+            if n % 2 == 0:
+                pygame.draw.rect(s, (238, 216, 172), (x - 60, 765, 120, 72))
+            text(s, R.POINT_NAME[q], x, 777, 19, 'b', INK, 'mm', fit=116)
+            text(s, c['lock'][0] if q == 'lock' else c['base'][q], x, 801, 26, 'n', (40, 84, 150), 'mm')
+            text(s, R.per_level(k, q), x, 825, 18, 'b', (40, 106, 38), 'mm', fit=116)
+        text(s, 'The first two stand in front, the other two behind: swords in front, bows and magic behind.', 527, 854, 20, 't', SOFT, 'mm')
         for n in range(4):
             y = 104 + n * 148
             r = pygame.Rect(1076, y, 112, 132)
@@ -236,10 +242,11 @@ class StoryScreen(Screen):
 
     def go(self):
         from mapview import MapScreen
+        L = self.game.give_levels(R.CHEAT) if self.app.options['cheat'] else None
         self.game.save('auto')
         self.app.play('door')
         self.app.reset(MapScreen(self.app))
-        self.app.push(HelpScreen(self.app))
+        self.app.push(GiftScreen(self.app, L) if L else HelpScreen(self.app))
 
     def click(self, pos):
         self.age = 99
@@ -352,7 +359,11 @@ class EncounterScreen(Popup):
         self.foe, self.group, self.ambush, self.place = foe, [tuple(e) for e in (group or foe['g'])], ambush, place
         self.scene = W.lair(place)['scene'] if place else scene_of(app.game)
         g = app.game
-        self.free = foe is not None
+        self.free = foe is not None and not foe.get('woken')
+        if not self.free:
+            self.nosave = 'They are already upon you!'
+            if not ambush:
+                g.save('auto')
         self.risk, self.quick = g.looks(self.group), g.looks(self.group, True)
         a = [('Attack', self.fight, 'red', OKAY + (pygame.K_a,), True), ('Quick fight', self.fast, 'brown', (pygame.K_q,), True)]
         if self.free:
@@ -371,7 +382,7 @@ class EncounterScreen(Popup):
             super().back()
         else:
             self.app.play('no')
-            self.app.note('They are already upon you!')
+            self.app.note(self.nosave)
 
     def picture(self, s):
         s.blit(foes_picture(self.scene, self.group, self.PIC.w, self.PIC.h), self.PIC)
@@ -384,8 +395,10 @@ class EncounterScreen(Popup):
             t, line = R.ENEMIES[boss]['name'], R.ENEMIES[boss].get('line', 'The master of this place turns to look at you.')
         elif self.place:
             t, line = W.lair(self.place)['name'], 'Somebody is waiting inside.'
+        elif self.foe and not self.free:
+            t, line = 'The guardians wake up!', 'They were waiting for somebody to touch the chest.'
         elif not self.free:
-            t, line = 'You are attacked!', 'They come out of nowhere. There is no time to run.' if not self.ambush else 'Something has found your fire in the dark. They strike first.'
+            t, line = 'You are attacked!', 'They come out of nowhere. There is no time to run.' if not self.ambush else 'Something has found your fire. They strike first.'
         else:
             t, line = TIER_NAME[self.foe['t']], 'They have not seen you yet.'
         text(s, t, x + self.W0 / 2, 212, 40, 'title', RED, 'mm', fit=self.W0)
@@ -529,7 +542,7 @@ class CampScreen(Popup):
         x = self.X0
         text(s, 'Make camp?', x + self.W0 / 2, 230, 42, 'title', RED, 'mm')
         y = ui.para(s, 'Sleeping under the sky costs nothing. A quiet night gives back 60% of all health and spell points.', x, 284, self.W0, 26, 't', INK, 1.1, 'm') + 14
-        y = ui.para(s, 'But the fire can be seen from far away, and about four nights in ten something comes to look.', x, y, self.W0, 26, 't', INK, 1.1, 'm') + 14
+        y = ui.para(s, f'But the fire can be seen from far away. The chance of an attack is {R.NIGHT_RISK:.0%}, by enemies {R.NIGHT:g} times stronger than the ones on the road, and they strike first.', x, y, self.W0, 26, 't', INK, 1.1, 'm') + 14
         ui.para(s, 'Inns cost money, and there everybody wakes up.', x, y, self.W0, 23, 't', SOFT, 1.1, 'm')
 
 
@@ -541,18 +554,22 @@ def loot_list(L):
 
 class LootMixin:
     """Two columns of things with their names; the pointer tells more."""
-    LX, LY, LW, LN = 0, 0, 440, 4
+    LX, LY, LW, LN, LH = 0, 0, 440, 4, 62
 
     def cell(self, n):
-        return pygame.Rect(self.LX + n // self.LN * (self.LW + 12), self.LY + n % self.LN * 62, self.LW, 56)
+        return pygame.Rect(self.LX + n // self.LN * (self.LW + 12), self.LY + n % self.LN * self.LH, self.LW, self.LH - 6)
 
     def draw_loot(self, s):
         for n, q in enumerate(self.loot):
             r = self.cell(n)
             if self.at == n:
                 pygame.draw.rect(s, (246, 214, 140), r)
-            b = pygame.Rect(r.x + 2, r.y + 2, 52, 52)
-            if q[0] == 'item':
+            b = pygame.Rect(r.x + 2, r.y + 2, r.h - 4, r.h - 4)
+            if q[0] == 'item' and r.h < 50:         # many things: one line each
+                draw_item(s, b, q[1], None)
+                x = text(s, f'{R.RARITY_NAME[q[1]["rarity"]]}, level {q[1]["lv"]}', r.right - 6, r.centery, 18, 't', SOFT, 'rm').x
+                text(s, q[1]['name'], r.x + 64, r.centery, 22, 'b', DARK[q[1]['rarity']], 'lm', fit=x - r.x - 76)
+            elif q[0] == 'item':
                 draw_item(s, b, q[1], None)
                 text(s, q[1]['name'], r.x + 64, r.y + 6, 23, 'b', DARK[q[1]['rarity']], fit=r.w - 70)
                 text(s, f'{R.RARITY_NAME[q[1]["rarity"]]}, level {q[1]["lv"]}', r.x + 64, r.y + 31, 18, 't', SOFT)
@@ -655,6 +672,37 @@ class VictoryScreen(LootMixin, Screen):
         self.loot_tip(s)
 
 
+class GiftScreen(VictoryScreen):
+    """The cheat of the options: before the first step everybody goes up several levels, as at the end of a fight."""
+
+    def __init__(self, app, L):
+        super().__init__(app, L, None, None)
+
+    def go(self):
+        self.app.pop()
+        self.app.push(HelpScreen(self.app))
+
+    back = go
+
+    def draw(self, s):
+        ui.dim(s, 90)
+        ui.paper(s, 'p_big', self.R_.x, self.R_.y)
+        text(s, 'A head start', 800, 146, 52, 'title', RED, 'mm')
+        text(s, f'The cheat is on: everybody begins {R.CHEAT} levels stronger.', 800, 206, 27, 't', INK, 'mm')
+        q = .5 + .5 * math.sin(self.age * 5)
+        for n, h in enumerate(self.game.party):
+            x = 392 + n * 214
+            s.blit(ui.face(h.cls, 168, 198, n), (x, 256))
+            ui.frame(s, 'gold5', (x, 256, 168, 198))
+            text(s, h.name, x + 84, 484, 30, 'b', RED, 'mm', fit=190)
+            text(s, f'Level {h.level}!', x + 84, 520, 29, 'b', (200, 90 + 40 * q, 10), 'mm')
+            ui.bar(s, x, 546, 168, 20, h.hp, h.maxhp, 'hp', size=14)
+            ui.bar(s, x, 570, 168, 20, h.sp, h.maxsp, 'sp', size=14)
+        wait = any(h.free or h.picks for h in self.game.party)
+        text(s, 'Points and spells are waiting for them.' if wait else 'They are ready for the road.', 800, 640, 26, 't', SOFT, 'mm')
+        self.draw_buttons(s)
+
+
 class ChestScreen(LootMixin, Popup):
     """A locked chest: somebody tries, and if it goes wrong it explodes."""
     still = False
@@ -663,18 +711,38 @@ class ChestScreen(LootMixin, Popup):
         super().__init__(app)
         self.c, self.done, self.at, self.loot, self.boom = c, None, None, [], 0.0
         self.who, self.p = app.game.picker(c)
+        self.keepers = app.game.keepers(c)
         self.row([(f'Open it', self.open, 'gold', OKAY, True), ('Leave it', self.back, 'tan', None, True)])
 
     def open(self):
         g = self.game
+        if self.keepers:                    # first those who come out; then, if they are beaten, the lock
+            self.app.swap(EncounterScreen(self.app, self.keepers))
+            return
+        g.save('auto')
         ok, L, hurt, h = g.unlock(self.c)
+        if not g.alive:
+            self.nosave = DefeatScreen.nosave
         self.done, self.L, self.hurt, self.who = ok, L, hurt, h
-        self.loot = loot_list(L)[:4]
-        self.LX, self.LY, self.LW = self.X0 + 20, 356, 500
+        self.loot = loot_list(L)
+        self.LN = max(4, len(self.loot))        # a single column, as tight as it needs to be
+        self.LX, self.LY, self.LW, self.LH = self.X0 + 10, 354, 520, 252 // self.LN if self.LN > 4 else 62
         self.app.play('chest' if ok else 'explosion')
         self.boom = 0 if ok else 1.0
         self.age = 0
         self.row([('Continue', self.back, 'gold', OKAY, True)])
+
+    def back(self):
+        if self.game.alive:
+            super().back()
+        else:
+            self.app.swap(DefeatScreen(self.app, None, chest=True), True)
+
+    def risk(self):
+        """Who could die if it explodes, in words."""
+        n = R.trap_damage(self.c)
+        L = [h.name for h in self.game.alive if h.hp <= n]
+        return ('everybody will be hurt' if not L else 'it can kill the whole party' if len(L) == len(self.game.alive) else 'it can kill ' + (', '.join(L[:-1]) + ' and ' if L[1:] else '') + L[-1])
 
     def update(self, dt):
         super().update(dt)
@@ -708,14 +776,20 @@ class ChestScreen(LootMixin, Popup):
         x, g = self.X0, self.game
         if self.done is None:
             text(s, 'A treasure hoard' if self.c['big'] else 'A locked chest', x + self.W0 / 2, 226, 42, 'title', RED, 'mm')
-            y = ui.para(s, 'The lock is old and there is something behind it that clicks.', x, 270, self.W0, 26, 't', INK, 1.1, 'm') + 16
+            e = R.lock_ease(self.c)
+            y = ui.para(s, f'{"A simple" if e >= 6 else "A good" if e > -6 else "A hard"} lock ({e:+d}%). Something behind it clicks.', x, 270, self.W0, 26, 't', INK, 1.1, 'm') + 16
             s.blit(ui.face(self.who.cls, 100, 118, g.party.index(self.who)), (x + 70, y))
             ui.frame(s, 'gold5', (x + 70, y, 100, 118))
             text(s, self.who.name, x + 194, y + 4, 32, 'b', INK)
-            text(s, 'has the best hands for this.', x + 194, y + 42, 23, 't', INK)
+            text(s, f'has the best hands: Open locks {int(self.who.lock())}.', x + 194, y + 42, 23, 't', INK, fit=self.W0 - 200)
             c = (40, 106, 38) if self.p >= 70 else (170, 100, 20) if self.p >= 45 else (176, 40, 24)
             text(s, f'{self.p}% to open it', x + 194, y + 74, 30, 'b', c)
-            ui.para(s, 'If it fails, the trap explodes, everybody is hurt and part of what is inside is lost. A chest can only be tried once.', x, y + 142, self.W0, 23, 't', SOFT, 1.08, 'm')
+            if self.keepers:
+                ls = [l for _k, l in self.keepers['g']]
+                t = f'It is well above your level. Its guardians, of level {max(ls)}, will come out as soon as you touch it. The lock can only be tried if you beat them.'
+            else:
+                t = f'If it fails, it explodes: only half of the gold is left, and {self.risk()}. It can only be tried once, and loading the game does not change its luck.'
+            ui.para(s, t, x, y + 142, self.W0, 23, 't', SOFT, 1.08, 'm')
             return
         text(s, 'It opens!' if self.done else 'The trap explodes!', x + self.W0 / 2, 226, 42, 'title', RED if not self.done else (40, 106, 38), 'mm')
         if not self.done:
@@ -737,9 +811,12 @@ class DefeatScreen(Screen):
     music = 'defeat'
     nosave = 'It is too late to save.'
 
-    def __init__(self, app, group):
+    def __init__(self, app, foe, camp=0, quick=False, chest=False):
         super().__init__(app)
-        self.group = group
+        self.advice = ('The game was saved just before you touched the chest. Its luck does not change: come back later with better hands.' if chest else
+                       'The game was saved just before you made camp. The same enemies will come that night: an inn may be a better choice.' if camp else
+                       'The game was saved just before this fight. Another quick fight would end in the same way: play it yourself' + (', or try another enemy.' if foe else '.') if quick else
+                       'The game was saved just before this fight. Luck changes with every try' + (', but another enemy may be a better choice.' if foe else '.'))
         g = app.game
         B_ = lambda n, l, f, c, k: Button((590, 372 + n * 78, 420, 64), l, f, None, c, k, size=27)
         self.buttons = [B_(0, 'Try again', self.again, 'gold', OKAY), B_(1, 'Load a game', lambda: app.push(SlotsScreen(app, False)), 'red', None), B_(2, 'Wake up at the last inn', self.wake, 'brown', None), B_(3, 'Main menu', lambda: to_title(app), 'tan', None)]
@@ -762,7 +839,7 @@ class DefeatScreen(Screen):
         ui.paper(s, 'p_big', 310, 130)
         text(s, 'The party has fallen', 800, 204, 56, 'title', RED, 'mm')
         ui.para(s, 'Four shapes in the grass, and nobody left to tell the story.', 430, 250, 740, 28, 't', INK, 1.0, 'm')
-        ui.para(s, 'The game was saved just before this fight. Another enemy may be a better choice.', 430, 304, 740, 23, 't', SOFT, 1.0, 'm')
+        ui.para(s, self.advice, 430, 300, 740, 23, 't', SOFT, 1.0, 'm')
         self.draw_buttons(s)
         text(s, 'At the inn you wake up healed, with half the gold and without the experience of this level.', 800, 712, 22, 't', SOFT, 'mm')
 
@@ -901,22 +978,24 @@ class SlotsScreen(Sheet):
 
 
 class OptionsScreen(Sheet):
-    def __init__(self, app):
-        super().__init__(app)
+    Y0 = 236
+
+    def enter(self):
         self.build()
 
     def build(self):
         o = self.app.options
         self.buttons = []
         for n, k in enumerate(('music', 'sound')):
-            y = 276 + n * 82
+            y = self.Y0 + n * 82
             self.buttons.append(Button((770, y, 52, 50), '-', lambda k=k: self.vol(k, -.1), None, 'tan', None, o[k] > .01, size=30))
             self.buttons.append(Button((1090, y, 52, 50), '+', lambda k=k: self.vol(k, .1), None, 'tan', None, o[k] < .99, size=30))
         for n, l in enumerate(('Normal', 'Fast', 'Very fast')):
-            self.buttons.append(Button((770 + n * 126, 440, 120, 50), l, lambda n=n: self.put('speed', n), None, 'gold' if o['speed'] == n else 'tan', size=21))
+            self.buttons.append(Button((770 + n * 126, self.Y0 + 164, 120, 50), l, lambda n=n: self.put('speed', n), None, 'gold' if o['speed'] == n else 'tan', size=21))
         for n, (l, v) in enumerate((('Full screen', True), ('Window', False))):
-            self.buttons.append(Button((770 + n * 189, 522, 183, 50), l, lambda v=v: self.screen(v), None, 'gold' if o['full'] == v else 'tan', size=21))
-        self.buttons.append(Button((660, 620, 280, 60), 'Back', self.back, None, 'gold', OKAY, size=26))
+            self.buttons.append(Button((770 + n * 189, self.Y0 + 246, 183, 50), l, lambda v=v: self.screen(v), None, 'gold' if o['full'] == v else 'tan', size=21))
+        self.buttons.append(Button((770, self.Y0 + 328, 372, 50), 'Cheat: on' if o['cheat'] else 'Cheat: off', lambda: self.app.push(CheatScreen(self.app)), None, 'gold' if o['cheat'] else 'tan', size=21))
+        self.buttons.append(Button((660, self.Y0 + 426, 280, 60), 'Back', self.back, None, 'gold', OKAY, size=26))
         self.app.dirty = True
 
     def vol(self, k, d):
@@ -935,34 +1014,59 @@ class OptionsScreen(Sheet):
     def draw(self, s):
         o = self.app.options
         ui.dim(s, 110)
-        ui.panel(s, (400, 160, 800, 560), 'parch', 'gold9')
-        text(s, 'Options', 800, 214, 44, 'title', RED, 'mm')
-        for n, l in enumerate(('Music', 'Sounds', 'Battle speed', 'Screen')):
-            text(s, l, 460, 301 + n * 82, 30, 'b', INK, 'lm')
+        ui.panel(s, (400, 120, 800, 642), 'parch', 'gold9')
+        text(s, 'Options', 800, 174, 44, 'title', RED, 'mm')
+        for n, l in enumerate(('Music', 'Sounds', 'Battle speed', 'Screen', 'New games')):
+            text(s, l, 460, self.Y0 + 25 + n * 82, 30, 'b', INK, 'lm')
         for n, k in enumerate(('music', 'sound')):
-            ui.bar(s, 834, 288 + n * 82, 244, 26, o[k], 1, 'xp', label=f'{int(round(o[k] * 100))}%', size=18)
+            ui.bar(s, 834, self.Y0 + 12 + n * 82, 244, 26, o[k], 1, 'xp', label=f'{int(round(o[k] * 100))}%', size=18)
         self.draw_buttons(s)
 
 
-HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the right button to look around. Every step takes time.'),
-        ('Enemies', 'Point at them to see how many they are and how dangerous they look. They stay where they are and never change with your level: some are far too strong. Leave them, grow, and come back. The stronger they are, the better they pay.'),
-        ('Saving', 'F5 saves and F9 loads, anywhere but in a fight. The game also saves itself just before every fight, so you can always try again.'),
-        ('Fighting', 'Attack, Spell or Item. More initiative means more turns. The first row protects the second; bows and spells reach everybody. If one hero is still standing, you win.'),
-        ('Resting', 'Inns cost money and are safe. A camp is free, and sometimes something comes to the fire. Magic shops heal and raise the dead, for a price.'),
-        ('The goal', 'Seven runes, one in each land, open the Dragonmaw. Behind that door is Vorax. On the way, look into the castles, the broken towers and the old bones: each one has its master, and a treasure that exists only once.')]
+class CheatScreen(Sheet):
+    """Asks before it changes anything; the answer stays until somebody comes back here."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        on = self.on = app.options['cheat']
+        self.buttons = [Button((496, 530, 290, 62), 'Turn it off' if on else 'Accept', lambda: self.put(not on), None, 'red' if on else 'gold', OKAY, size=26), Button((814, 530, 290, 62), 'Cancel', self.back, None, 'tan', size=26)]
+
+    def put(self, v):
+        self.app.options['cheat'] = v
+        self.app.save_options()
+        self.app.pop()
+
+    def draw(self, s):
+        ui.dim(s, 110)
+        ui.panel(s, (430, 270, 740, 366), 'parch', 'gold9')
+        text(s, 'Cheat', 800, 324, 44, 'title', RED, 'mm')
+        y = ui.para(s, f'When a new game begins, the whole party gains {R.CHEAT} levels.', 480, 364, 640, 29, 'b', INK, 1.08, 'm') + 12
+        ui.para(s, 'It is on now.' if self.on else 'It stays on until you turn it off here. Games that have already begun do not change.', 480, y, 640, 23, 't', SOFT, 1.05, 'm')
+        self.draw_buttons(s)
+
+
+HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the right button to look around. Tab shows the whole map, as far as you have seen it. Every step takes time.'),
+        ('Enemies', 'Point at them to see how many they are and how dangerous they look. They stay there and never change with your level: leave the strong ones, fight on the roads to grow, and come back. The stronger, the better they pay.'),
+        ('Saving', 'F5 saves, anywhere but in a fight. F9 loads, at any time. The game also saves itself just before every fight and every chest. Loading does not change what a chest, a night or a quick fight will bring. Only the fights that you play yourself are different every time.'),
+        ('Fighting', 'Attack, Spell or Item. More initiative means more turns. The first row protects the second, but masters sometimes reach over it; bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. If one hero is still standing, you win.'),
+        ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A hero can be brought back only once in each fight.'),
+        ('Chests', 'If the lock wins, the chest explodes. Hard locks guard better treasures and make worse explosions. A chest well above your level wakes up its own guardians. Thieves have the best hands.'),
+        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads. Magic shops heal and raise the dead, for a price.'),
+        ('The goal', 'Seven runes, one in each land, open the Dragonmaw. Behind that door is Vorax. On the way, look into castles, broken towers and old bones: each has a master and a treasure of its own.')]
 
 
 class HelpScreen(Sheet):
     def __init__(self, app):
         super().__init__(app)
-        self.buttons = [Button((660, 800, 280, 58), 'Close', self.back, None, 'gold', OKAY, size=26)]
+        self.buttons = [Button((660, 762, 280, 58), 'Close', self.back, None, 'gold', OKAY, size=26)]
 
     def draw(self, s):
         ui.dim(s, 110)
-        ui.panel(s, (300, 30, 1000, 846), 'parch', 'gold9')
-        text(s, 'How to play', 800, 78, 44, 'title', RED, 'mm')
-        y = 116
-        for a, b in HELP:
-            text(s, a, 346, y, 27, 'b', RED)
-            y = ui.para(s, b, 346, y + 34, 908, 23, 't', INK, 1.0) + 8
+        ui.panel(s, (90, 50, 1420, 800), 'parch', 'gold9')
+        text(s, 'How to play', 800, 104, 44, 'title', RED, 'mm')
+        for n in range(2):                     # two columns
+            y = 152
+            for a, b in HELP[n * 4:n * 4 + 4]:
+                text(s, a, 142 + n * 680, y, 25, 'b', RED)
+                y = ui.para(s, b, 142 + n * 680, y + 29, 636, 21, 't', INK, 1.0) + 10
         self.draw_buttons(s)

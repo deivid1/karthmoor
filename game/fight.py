@@ -8,14 +8,14 @@ import battle as B
 import realm as W
 import rules as R
 import ui
-from ui import CREAM, GOLD, INK, RED, Button, Screen, text
+from ui import INK, RED, Button, Screen, text
 
 EL = dict(phys=(255, 236, 190), fire=(255, 146, 46), ice=(150, 220, 255), bolt=(255, 246, 150), poison=(150, 235, 90), holy=(255, 236, 150), dark=(200, 110, 255), heal=(150, 255, 150), arcane=(150, 180, 255), nature=(170, 240, 110))
 FXI = {'poison': 's_venom', 'stun': 's_hold', 'ini-': 's_slow', 'ini+': 's_haste', 'atk+': 's_bless', 'atk-': 's_curse', 'dfn+': 's_stoneskin', 'dfn-': 's_disintegrate', 'regen': 's_regrowth'}
 FXT = {'poison': 'Poisoned', 'stun': 'Cannot act', 'ini-': 'Slowed', 'ini+': 'Faster', 'atk+': 'More attack', 'atk-': 'Less attack', 'dfn+': 'More defense', 'dfn-': 'Less defense', 'regen': 'Regenerating'}
-CASTER = ('witch', 'cultist', 'wraith', 'lich', 'witchmother', 'goblinmage', 'orcmage', 'skelmage', 'sorcerer', 'legionmage', 'icewitch', 'flamepriest', 'imp', 'corvin', 'eirik')
-ORB = dict(witch='poison', witchmother='poison', cultist='fire', goblinmage='fire', orcmage='bolt', sorcerer='fire', legionmage='fire', icewitch='ice', flamepriest='fire', imp='fire', eirik='ice')
-FLOAT = ('wraith', 'reaper', 'fire', 'gargoyle', 'demon', 'imp')
+CASTER = ('witch', 'ashmage', 'wraith', 'lich', 'witchmother', 'goblinmage', 'orcmage', 'skelmage', 'sorcerer', 'legionmage', 'icewitch', 'flamepriest', 'salamander', 'corvin', 'eirik', 'phoenix')
+ORB = dict(witch='poison', witchmother='poison', ashmage='fire', goblinmage='fire', orcmage='bolt', sorcerer='fire', legionmage='fire', icewitch='ice', flamepriest='fire', salamander='fire', eirik='ice', phoenix='fire')
+FLOAT = ('wraith', 'reaper', 'fire', 'gargoyle', 'ghostking', 'phoenix')
 GHOST = ('wraith', 'reaper', 'fire')
 HERO_SPOT = [(474, 846, .94), (662, 838, .94), (136, 880, 1.0), (300, 872, 1.0)]
 ALLY_SPOT = [(800, 772, .74), (560, 742, .66), (900, 790, .74), (660, 742, .66)]
@@ -287,6 +287,8 @@ class BattleScreen(Screen):
         f, x = self.figs[e['u']], self.mid(e['u'], .5)
         self.sync_fx(e['u'])
         k = e['fx']
+        if k == 'stun':                     # the bar at the top changes at that very moment
+            self.order = self.order[:1] + self.b.order(8)
         c = EL['poison'] if k == 'poison' else EL['nature'] if k in ('regen', 'cleanse') else EL['holy'] if k.endswith('+') else EL['dark']
         if e['text']:
             self.number(e['text'], e['u'], tuple(min(255, a + 50) for a in c), 30, (60, 36, 40), 34)
@@ -713,7 +715,7 @@ class BattleScreen(Screen):
         for k in R.POTIONS:
             if self.b.potions.get(k, 0) > 0:
                 p = R.POTIONS[k]
-                on = p['kind'] != 'revive' or any(q.hero and not q.alive for q in self.b.units)
+                on = p['kind'] != 'revive' or bool(self.b.fallen())
                 rows.append(dict(id=k, icon='i/' + k, name=p['name'], info='x' + str(self.b.potions[k]), on=on, text=p['text']))
         self.open_menu('item', 'Items', rows)
 
@@ -724,7 +726,7 @@ class BattleScreen(Screen):
         if s['kind'] in ('heal', 'healall'):
             t += f' About {int(s.get("flat", 0) + P * s["m"])} points.'
         elif s['kind'] == 'summon':
-            t += f' It would be level {int(max(1, min(u.level + 2, P / 8.5)))}.'
+            t += f' It would be level {R.summon_stats(s["what"], P)["lv"]}.'
         return t
 
     def open_menu(self, kind, title, rows):
@@ -748,10 +750,10 @@ class BattleScreen(Screen):
             if t is None:
                 self.choice = ('spell', k, None)
             else:
-                self.aim('spell', k, dict(foe=self.b.side(1), ally=self.b.side(0), dead=[q for q in self.b.units if q.hero and not q.alive])[t])
+                self.aim('spell', k, dict(foe=self.b.side(1), ally=self.b.side(0), dead=self.b.fallen())[t])
         else:
             t = self.b.item_targets(k)
-            self.aim('item', k, [q for q in self.b.side(0) if q.hero] if t == 'ally' else [q for q in self.b.units if q.hero and not q.alive])
+            self.aim('item', k, [q for q in self.b.side(0) if q.hero] if t == 'ally' else self.b.fallen())
             if u in self.want[2]:
                 self.pointed = u
 

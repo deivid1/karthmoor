@@ -30,8 +30,7 @@ SAVES = _saves()
 W, H = 1600, 900
 
 INK, SOFT, RED = (62, 34, 22), (112, 78, 52), (168, 34, 22)
-CREAM, PALE, GOLD = (250, 236, 206), (236, 206, 164), (255, 226, 140)
-GREEN, DGREEN, BLUE = (150, 224, 120), (52, 112, 44), (150, 196, 255)
+CREAM, PALE, GOLD, DGREEN = (250, 236, 206), (236, 206, 164), (255, 226, 140), (52, 112, 44)
 SH = (0, 0, 0, 190)
 
 
@@ -262,7 +261,7 @@ def panel(surf, r, name='parch', fr='gold5', sh=True, seed=0):
 
 
 def paper(surf, name, x, y):
-    """Torn parchment 'p_small', 'p_mid', 'p_big', 'p_wide', 'p_tip', 'p_msg' or 'scroll' with its shadow."""
+    """Torn parchment 'p_small', 'p_big' or 'p_wide' with its shadow."""
     s = img('u/' + name)
 
     def make():
@@ -547,7 +546,7 @@ class App:
         os.environ.setdefault('SDL_RENDER_SCALE_QUALITY', 'linear')
         os.environ.setdefault('SDL_HINT_RENDER_SCALE_QUALITY', '1')
         self.test = test
-        self.options = dict(music=.6, sound=.8, full=True, speed=1)
+        self.options = dict(music=.6, sound=.8, full=True, speed=1, cheat=False)
         SAVES.mkdir(exist_ok=True)
         try:
             self.options.update(json.loads((SAVES / 'options.json').read_text('utf-8')))
@@ -685,6 +684,8 @@ class App:
             if e.type == pygame.KEYDOWN and (e.key == pygame.K_F11 or e.key == pygame.K_RETURN and e.mod & pygame.KMOD_ALT):
                 self.toggle_full()
                 continue
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_TAB and e.mod & pygame.KMOD_ALT:
+                continue                    # going to another window
             if e.type == pygame.KEYDOWN and e.key in (pygame.K_F5, pygame.K_F9) and self.game:
                 self.quick(e.key == pygame.K_F5)
                 continue

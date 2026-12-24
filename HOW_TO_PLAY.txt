@@ -11,14 +11,45 @@ HOW TO START
 KEYS
   Arrows, W A S D or click   walk
   Right mouse button         look around without moving
+  Tab                        the whole map, as far as you have seen it
   F5                         save (anywhere except in combat)
   F9                         load
   F11                        full screen or window
   Esc                        back, or open the menu
 
 SAVING
-  The game saves itself just before every fight: if it goes wrong, "Try again".
+  The game saves itself just before every fight and every chest: if it goes
+  wrong, "Try again".
+  A fight that you play yourself is different every time. What a chest, a night,
+  an ambush or a quick fight will bring is already decided: loading does not change it.
   Saved games are in the folder game/saves. To take them to another computer, copy that folder.
+  Games saved by an earlier version of the game cannot be opened.
+
+FIGHTS
+  Attack, Spell or Item. The bar at the top shows whose turn comes next: more initiative
+  means more turns. There is no running away.
+  The first row protects the second. Bows, spells and some of the masters' blows reach everybody.
+  A blow can stun, and then the next turn is lost: the more of the whole health it takes, the
+  more often. Poison never stuns, and a master is hardly ever stunned.
+  Some enemies strike twice, or two heroes at once. No blow takes a percentage of the health:
+  more health and more defense always help.
+  A hero can be brought back only once in each fight.
+
+MAGIC
+  A spell always costs the same. Magic comes back slowly, so choose when to use it.
+  Intelligence gives more spell points. Spell power makes spells stronger, and also the
+  creatures that you call: they depend on nothing else.
+  Archers and wraiths strike from afar. The greatest ones are the dragon, the phoenix and the
+  Skeleton King. Any hero can learn any spell, but the rare ones are only taught in the magic shops.
+
+CHESTS
+  "Open locks" is the chance, in percent, to open a chest. A simple lock adds to it and a
+  hard one takes from it. The page of the chest tells the result before you try.
+  Locks are simple near the start, and harder in far lands, in dungeons and next to strong
+  enemies. The harder the lock, the better the treasure.
+  When it fails, the chest explodes: the harder the lock and the higher its level, the worse.
+  It can kill the whole party.
+  A chest more than 5 levels above your party wakes up guardians of its own level.
 
 WHAT IS THE SAME IN EVERY GAME
   The map, the roads, the inns, the shops, the 15 dungeons and their bosses,
@@ -27,9 +58,19 @@ WHAT IS THE SAME IN EVERY GAME
 
 WHAT CHANGES
   The other enemies and chests on the map are placed when a new game begins, and stay there.
-  Ambushes, spoils and what is inside the chests are random.
+  Ambushes, spoils and what is inside the chests are different in every game too.
 
 DIFFICULTY
-  High on purpose. One number changes it: open game/rules.py with any text editor
-  and look for the line   HARD = 1.0
+  High on purpose. A party that goes straight from master to master beats one of them in ten
+  tries, and Vorax in a hundred. Fighting on the roads to gain levels, whole sets and legendary
+  things change that. The eight classes are balanced: none is better than the others.
+  One number changes the difficulty: open game/rules.py with any text editor and look for
+  the line   HARD = 1.0
   Higher is harder (1.2), lower is easier (0.8). It also works with a game already begun.
+  Sleeping outside is free but dangerous. Two more numbers, just below, decide how much:
+  NIGHT_RISK (0.80: eight nights in ten) and NIGHT (2.0: twice as strong as on the road).
+  Inns are always safe.
+
+CHEAT
+  Options, Cheat: when a new game begins, the whole party gains 10 levels.
+  It stays on until it is turned off in the same place. Games already begun do not change.

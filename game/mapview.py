@@ -8,7 +8,6 @@ import realm as W
 import rules as R
 import ui
 from ui import CREAM, GOLD, INK, PALE, RED, Button, Screen, text
-from world import MapData
 
 VIEW = pygame.Rect(24, 24, 1250, 806)
 SIDE = pygame.Rect(1306, 24, 270, 806)
@@ -194,10 +193,6 @@ class MapView:
                 break
         return None
 
-    def on_screen(self, i, j):
-        x, y = self.map.spot(i, j)
-        return x - self.cam[0] + VIEW.x, y - self.cam[1] + VIEW.y
-
     # -- drawing
     def draw(self, s, marks=(), route=()):
         clip = s.get_clip()
@@ -317,37 +312,23 @@ class MapView:
 
     def signs(self, s, ox, oy):
         """Little seals over the houses and doors that are already known."""
-        m = self.map
-        if not m.outside:
-            for p, i, j in (('u/ic_door', *m.start),):
-                if self.place.known(i, j):
-                    x, y = m.spot(i, j)
-                    self.seal(s, x + ox, y + oy - 56, p)
-            return
-        for (i, j), n in m.doors.items():
-            p = m.pois[n]
-            if not self.place.known(i, j):
-                continue
-            x, y = m.spot(i, j)
-            X, Y = x + ox, p['top'] + oy - 14
-            if not VIEW.inflate(60, 60).collidepoint(X, Y):
-                continue
-            done = W.DUNGEONS[p['k']]['boss'] in self.game.slain if p['k'] in W.DUNGEONS else p['k'] in W.LANDMARK and self.place.house[(i, j)]['open']
-            self.seal(s, X, max(Y, VIEW.y + 22), ICON.get(p['k'], 'u/ic_skull'), done)
+        for x, y, icon, done, *_ in self.places():
+            X, Y = x + ox, y + oy - 14
+            if VIEW.inflate(60, 60).collidepoint(X, Y):
+                s.blit(seal(icon, done), (X - 20, max(Y, VIEW.y + 22) - 20))
 
-    def seal(self, s, x, y, icon, done=False):
-        def make():
-            q = pygame.Surface((42, 42), pygame.SRCALPHA)
-            pygame.draw.circle(q, (40, 24, 16, 120), (22, 23), 18)
-            pygame.draw.circle(q, (206, 160, 92), (20, 20), 18)
-            pygame.draw.circle(q, (250, 236, 198) if not done else (170, 176, 160), (20, 20), 15)
-            i = ui.scaled(icon, 26 / 56)
-            q.blit(i, (20 - i.get_width() / 2, 20 - i.get_height() / 2))
-            if done:
-                pygame.draw.lines(q, (52, 120, 50), False, [(12, 21), (18, 28), (30, 13)], 5)
-            return q
-        q = ui.keep(('seal', icon, done), make)
-        s.blit(q, (x - 20, y - 20))
+    def places(self):
+        """Houses and doors already known: their top in the picture, their seal, whether nothing is left to do there, and their name."""
+        m, out = self.map, []
+        if not m.outside:
+            x, y = m.spot(*m.start)
+            return [(x, y - 42, 'u/ic_door', False, 'Stairs to the outside', '')] if self.place.known(*m.start) else []
+        for (i, j), n in m.doors.items():
+            if self.place.known(i, j):
+                p = m.pois[n]
+                done = W.DUNGEONS[p['k']]['boss'] in self.game.slain if p['k'] in W.DUNGEONS else p['k'] in W.LANDMARK and self.place.house[(i, j)]['open']
+                out.append((m.spot(i, j)[0], p['top'], ICON.get(p['k'], 'u/ic_skull'), done, *place_name(p)))
+        return out
 
 
 # ------------------------------------------------------------------------------------------------ the page
@@ -385,7 +366,8 @@ class MapScreen(Screen):
         ui.panel(s, (24, 846, 1554, 42), 'wine' if out else 'brown', 'gold5' if out else 'bras4', False)
         x, y = SIDE.x, 652
         B = lambda k, l, i, f, key: Button((x + (k % 2) * 138, y + (k // 2) * 62, 132, 54), l, f, i, 'brown' if out else 'tan', key, size=23)
-        self.buttons = [B(0, 'Party', 'u/ic_bag', self.party, (pygame.K_i, pygame.K_p)), B(1, 'Camp', 'u/ic_tent', self.camp, pygame.K_c), B(2, 'Save', 'u/ic_quill', self.save, pygame.K_F5), B(3, 'Menu', 'u/ic_gear', self.menu, pygame.K_m)]
+        self.buttons = [B(0, 'Party', 'u/ic_bag', self.party, (pygame.K_i, pygame.K_p)), B(1, 'Camp', 'u/ic_tent', self.camp, pygame.K_c), B(2, 'Save', 'u/ic_quill', self.save, pygame.K_F5), B(3, 'Menu', 'u/ic_gear', self.menu, pygame.K_m),
+                        Button((1244, 850, 100, 34), 'Map', self.atlas, 'u/ic_map', 'brown' if out else 'tan', pygame.K_TAB, size=21)]
 
     # -- commands
     def party(self, n=0):
@@ -403,6 +385,11 @@ class MapScreen(Screen):
         self.game.save('quick')
         self.app.play('save')
         self.app.note('Game saved.')
+
+    def atlas(self):
+        from atlas import AtlasScreen
+        self.halt()
+        self.app.push(AtlasScreen(self.app, self.view))
 
     def camp(self):
         from pages import CampScreen
@@ -652,7 +639,8 @@ class MapScreen(Screen):
             if q:
                 return out + [('Guarded by ' + describe(q['g']).lower() + '.', 21, 't', RED)]
             h, n = g.picker(c)
-            return out + [(f'{h.name} has a {n}% chance to open it.', 21, 't', INK)]
+            out.append((f'{h.name} has a {n}% chance to open it.', 21, 't', INK))
+            return out + [('Well above your level: its guardians will wake up.', 21, 't', RED)] if g.keepers(c) else out
         n = m.doors.get(t)
         if n is not None:
             q = m.pois[n]
@@ -690,7 +678,7 @@ class MapScreen(Screen):
             text(s, v, x + 42, y, 25, 'b', CREAM, 'lm', ui.SH)
         text(s, g.when(), 1560, y, 25, 't', CREAM, 'rm', ui.SH)
         if self.msg:
-            text(s, self.msg, 860, y, 25, 't', GOLD, 'mm', ui.SH, fit=800)
+            text(s, self.msg, 812, y, 25, 't', GOLD, 'mm', ui.SH, fit=800)
         if self.banner:
             self.draw_banner(s)
         if self.hint and self.app.top is self and not self.walk:
@@ -713,6 +701,21 @@ def _banner(name, line):
     text(c, name, w / 2, 42, 44, 'title', (128, 28, 18), 'mm')
     text(c, line, w / 2, 84, 25, 't', INK, 'mm')
     return c
+
+
+def seal(icon, done=False):
+    """Round mark of a place, with a green tick when nothing is left to do there."""
+    def make():
+        q = pygame.Surface((42, 42), pygame.SRCALPHA)
+        pygame.draw.circle(q, (40, 24, 16, 120), (22, 23), 18)
+        pygame.draw.circle(q, (206, 160, 92), (20, 20), 18)
+        pygame.draw.circle(q, (250, 236, 198) if not done else (170, 176, 160), (20, 20), 15)
+        i = ui.scaled(icon, 26 / 56)
+        q.blit(i, (20 - i.get_width() / 2, 20 - i.get_height() / 2))
+        if done:
+            pygame.draw.lines(q, (52, 120, 50), False, [(12, 21), (18, 28), (30, 13)], 5)
+        return q
+    return ui.keep(('seal', icon, done), make)
 
 
 def _bright(q, a=26):

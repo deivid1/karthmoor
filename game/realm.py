@@ -10,8 +10,8 @@ REGIONS = [
     dict(id='sands', name='The Sunken Sands', lv=(16, 20), bands=[['nomad', 'nomad', 'nomadarcher', 'sorcerer'], ['mummy', 'sandgolem', 'sorcerer', 'skeletonarcher'], ['scorpion', 'cobra'], ['cobra', 'nomad', 'nomadarcher']], scene='desert', text='The wind uncovers a different city every year.'),
     dict(id='empire', name='The Old Empire', lv=(21, 25), bands=[['legion', 'legion', 'legionarcher', 'legionmage'], ['wight', 'wraith', 'blackknight', 'skelmage'], ['gargoyle', 'golem', 'legionmage'], ['minoguard', 'gargoyle'], ['bonedragon', 'legion', 'legionarcher']], scene='ruins', text='The legions still march. Nobody told them it was over.'),
     dict(id='teeth', name='The Broken Teeth', lv=(26, 30), bands=[['winterwolf', 'icewitch'], ['frostbones', 'frostbones', 'frostarcher', 'icewitch'], ['frosttroll', 'icegolem', 'icewitch'], ['wraith', 'frostbones', 'frostarcher'], ['frostdragon', 'winterwolf']], scene='snow', text='Cold enough to hear.'),
-    dict(id='ash', name='The Ashen Marches', lv=(31, 35), bands=[['demon', 'hellhound', 'imp', 'cultist'], ['cultist', 'blackknight', 'reaper', 'flamepriest'], ['magmagolem', 'imp', 'hellhound'], ['bonedragon', 'shadowdragon', 'reaper'], ['demon', 'flamepriest', 'imp']], scene='ash', text='It has been snowing for ten years. It is not snow.'),
-    dict(id='maw', name='The Dragonmaw', lv=(36, 40), bands=[['reddrake', 'redspear', 'flamepriest', 'whelp'], ['reddragon', 'shadowdragon', 'bonedragon', 'whelp'], ['fire', 'magmagolem', 'imp'], ['demon', 'hellhound', 'flamepriest', 'imp'], ['reddragon', 'reddrake', 'redspear', 'flamepriest']], scene='volcano', text='Everything here has been burned at least once.'),
+    dict(id='ash', name='The Ashen Marches', lv=(31, 35), bands=[['firegiant', 'emberhound', 'salamander', 'ashmage'], ['ashmage', 'blackknight', 'reaper', 'flamepriest'], ['magmagolem', 'salamander', 'emberhound'], ['bonedragon', 'shadowdragon', 'reaper'], ['firegiant', 'flamepriest', 'salamander']], scene='ash', text='It has been snowing for ten years. It is not snow.'),
+    dict(id='maw', name='The Dragonmaw', lv=(36, 40), bands=[['reddrake', 'redspear', 'flamepriest', 'whelp'], ['reddragon', 'shadowdragon', 'bonedragon', 'whelp'], ['fire', 'magmagolem', 'salamander'], ['firegiant', 'emberhound', 'flamepriest', 'salamander'], ['reddragon', 'reddrake', 'redspear', 'flamepriest']], scene='volcano', text='Everything here has been burned at least once.'),
 ]
 DUNGEONS = {  # region index, master, look, battle scene, extra inhabitants, level of the place
     'barrow': dict(r=0, name='Barrowdown', boss='barrowking', theme='crypt', scene='crypt', bands=[['skeleton', 'skeletonarcher', 'skelmage', 'ghoul'], ['ghoul', 'wight', 'skelmage']], lv=(4, 6), rune=1, text='A round hill with a door in it.'),
@@ -26,9 +26,9 @@ DUNGEONS = {  # region index, master, look, battle scene, extra inhabitants, lev
     'maze': dict(r=4, name='The Labyrinth', boss='minotaur', theme='maze', scene='hold', bands=[['minoguard', 'gargoyle', 'golem'], ['blackknight', 'legion', 'legionarcher', 'legionmage'], ['minoguard', 'legionarcher']], lv=(22, 25), text='You can hear hooves. Always one wall away.'),
     'frost': dict(r=5, name="Skarn's Lair", boss='bluedragon', theme='ice', scene='ice', bands=[['frostbones', 'frostarcher', 'icewitch'], ['icegolem', 'winterwolf', 'icewitch'], ['frostdragon', 'frosttroll']], lv=(28, 30), rune=1, text='The ice is blue all the way down.'),
     'hall': dict(r=5, name="Hrungar's Hall", boss='frostgiant', theme='icehold', scene='ice', bands=[['frosttroll', 'winterwolf', 'icewitch'], ['icegolem', 'wraith', 'frostarcher', 'frostbones']], lv=(27, 30), text='The door handle is above your head.'),
-    'fane': dict(r=6, name='The Fane of Ash', boss='demonlord', theme='infernal', scene='infernal', bands=[['demon', 'cultist', 'hellhound', 'imp'], ['magmagolem', 'imp', 'flamepriest'], ['cultist', 'flamepriest', 'demon']], lv=(33, 35), rune=1, text='The candles burn downwards.'),
-    'night': dict(r=6, name='The Nightless Deep', boss='blackdragon', theme='shadow', scene='infernal', bands=[['reaper', 'wraith', 'cultist'], ['blackknight', 'wraith', 'skelmage'], ['shadowdragon', 'bonedragon', 'reaper']], lv=(32, 35), text='Your torch gives light. The dark gives it back.'),
-    'maw': dict(r=7, name='The Heart of the Dragonmaw', boss='vorax', theme='volcano', scene='crater', bands=[['reddrake', 'redspear', 'flamepriest', 'whelp'], ['fire', 'magmagolem', 'imp'], ['reddragon', 'shadowdragon', 'bonedragon', 'whelp'], ['demon', 'flamepriest', 'hellhound']], lv=(38, 41), final=True, text='Seven runes. One door. Whatever is behind it already knows your names.'),
+    'fane': dict(r=6, name='The Fane of Ash', boss='ghostking', theme='ember', scene='ember', bands=[['firegiant', 'ashmage', 'emberhound', 'salamander'], ['magmagolem', 'salamander', 'flamepriest'], ['ashmage', 'flamepriest', 'firegiant']], lv=(33, 35), rune=1, text='The king still holds court. Nobody has told him about the fire.'),
+    'night': dict(r=6, name='The Nightless Deep', boss='blackdragon', theme='shadow', scene='ember', bands=[['reaper', 'wraith', 'ashmage'], ['blackknight', 'wraith', 'skelmage'], ['shadowdragon', 'bonedragon', 'reaper']], lv=(32, 35), text='Your torch gives light. The dark gives it back.'),
+    'maw': dict(r=7, name='The Heart of the Dragonmaw', boss='vorax', theme='volcano', scene='crater', bands=[['reddrake', 'redspear', 'flamepriest', 'whelp'], ['fire', 'magmagolem', 'salamander'], ['reddragon', 'shadowdragon', 'bonedragon', 'whelp'], ['firegiant', 'flamepriest', 'emberhound']], lv=(38, 41), final=True, text='Seven runes. One door. Whatever is behind it already knows your names.'),
 }
 RUNES = [k for k, d in DUNGEONS.items() if d.get('rune')]
 
@@ -69,7 +69,7 @@ def leader(g):
 
 def budget(lv, hard=0.0):
     """Threat of an ordinary group for a party of four at this level. hard .. 0 normal, 1 guards."""
-    return min(4.4, 2.3 + lv * .35) * (1 + .32 * hard)
+    return min(4.4, 1.9 + lv * .34) * (1 + .32 * hard)
 
 
 # ------------------------------------------------------------------------------------------------ places on the map
@@ -86,7 +86,7 @@ LAIR = dict(        # the landmark of each land: name, line, who is inside (alwa
     sands=dict(name='The Silent Oasis', scene='desert', text='Too quiet. Even the frogs have stopped.', foes=[('sithra', 23), ('cobra', 22), ('cobra', 22)]),
     empire=dict(name='The Ninth Watchtower', scene='tomb', pic='ruin_empire', text='The legion left long ago. One of them never got the order.', foes=[('sentry', 28), ('gargoyle', 27), ('legionmage', 27)]),
     teeth=dict(name='The Bridal Tower', scene='ice', pic='ruin_teeth', text='There is a light in the window. It gives no warmth.', foes=[('eirik', 33), ('frostbones', 32), ('frostbones', 32)]),
-    ash=dict(name='The Old Dragon', scene='ash', text='These bones were lying differently yesterday.', foes=[('karrox', 38), ('reaper', 37), ('cultist', 37)]),
+    ash=dict(name='The Old Dragon', scene='ash', text='These bones were lying differently yesterday.', foes=[('karrox', 38), ('reaper', 37), ('ashmage', 37)]),
     maw=dict(name="The Mother's Ribs", scene='volcano', pic='bones_maw', text='Vorax never buried her. Somebody keeps watch.', foes=[('pyrrha', 40), ('redspear', 39), ('flamepriest', 39)]))
 
 

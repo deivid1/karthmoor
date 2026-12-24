@@ -7,7 +7,7 @@ import battle as B
 import realm as W
 import rules as R
 import ui
-from ui import CREAM, DGREEN, GOLD, INK, RED, SOFT, Button, Screen, text
+from ui import CREAM, GOLD, INK, RED, SOFT, Button, Screen, text
 
 DARK = dict(common=INK, fine=(40, 106, 38), rare=(26, 76, 168), epic=(126, 38, 158), set=(0, 112, 96), legendary=(184, 80, 8))
 KIND_WORD = dict(cloth='cloth', light='leather', heavy='heavy')
@@ -77,7 +77,7 @@ def item_lines(it, h=None, price=None, worn=False):
 def spell_lines(k, h=None, rank=None):
     s = R.SPELLS[k]
     r = rank or (h.spells.get(k, 1) if h else 1)
-    L = [(f'{s["name"]} {R.ROMAN[r]}', 26, 'b', INK), (f'{R.SCHOOL_NAME[s["school"]]} magic, circle {s["tier"]}, {R.spell_cost(k, r)} spell points', 19, 't', SOFT), (s['text'], 21, 't', INK)]
+    L = [(f'{s["name"]} {R.ROMAN[r]}', 26, 'b', INK), (f'{R.SCHOOL_NAME[s["school"]]} magic, circle {s["tier"]}, {s["cost"]} spell points', 19, 't', SOFT), (s['text'], 21, 't', INK)]
     if r < R.MAX_RANK and h and k in h.spells:
         L.append(('Every rank makes it 18% stronger.', 18, 't', SOFT))
     if h and R.CLASSES[h.cls]['school'] == s['school']:
@@ -94,7 +94,7 @@ def mend(h, k):
 
 
 def spell_price_now(h, k):
-    return int(round(R.spell_cost(k, h.spells[k]) * (1 - min(50, h.fx('spcost')) / 100)))
+    return int(round(R.SPELLS[k]['cost'] * (1 - min(50, h.fx('spcost')) / 100)))
 
 
 def coin(s, x, y, n, size=28, c=GOLD, a='l', sh=ui.SH):
@@ -368,8 +368,8 @@ class PartyScreen(Screen):
 
     def begin_cast(self, k):
         h, s = self.h, R.SPELLS[k]
-        if s['kind'] not in ('heal', 'healall', 'revive'):
-            self.note = 'This spell is for battle.'
+        if s['kind'] not in ('heal', 'healall'):
+            self.note = 'Only while the fight lasts. Afterwards it is a matter for a magic shop, and for gold.' if s['kind'] == 'revive' else 'This spell is for battle.'
         elif not h.alive:
             self.note = f'{h.name} has fallen.'
         elif h.sp < spell_price_now(h, k):
@@ -388,22 +388,14 @@ class PartyScreen(Screen):
         h, k = self.h, self.cast
         s = R.SPELLS[k]
         self.cast = None
-        if s['kind'] == 'revive':
-            if t.alive:
-                self.note = f'{t.name} is alive.'
-                self.app.play('no')
-                return
-            t.hp = max(1, t.maxhp * s['v'] * (1 + .12 * (h.spells[k] - 1)))
-            self.app.play('revive')
-        else:
-            who = self.game.alive if t is None else [t]
-            if any(not q.alive for q in who):
-                self.note = f'{t.name} has fallen.'
-                self.app.play('no')
-                return
-            for q in who:
-                q.hp = min(q.maxhp, q.hp + mend(h, k))
-            self.app.play('heal')
+        who = self.game.alive if t is None else [t]
+        if any(not q.alive for q in who):
+            self.note = f'{t.name} has fallen.'
+            self.app.play('no')
+            return
+        for q in who:
+            q.hp = min(q.maxhp, q.hp + mend(h, k))
+        self.app.play('heal')
         h.sp -= spell_price_now(h, k)
         self.note = f'{h.name} casts {s["name"]}.'
         self.build()
@@ -437,11 +429,11 @@ class PartyScreen(Screen):
                 ui.slot_box(s, r, None, None, hot)
                 text(s, R.SLOT_NAME[k], r.centerx, r.centery, 20, 't', (140, 110, 78), 'mm')
         st = h.totals()[0]
-        for n, k in enumerate(['hp', 'atk', 'dfn', 'ini', 'reg', 'int', 'pow', 'lock']):
+        for n, k in enumerate(R.POINT):
             r = self.stat_box(n)
             if self.at == ('stat', n):
                 pygame.draw.rect(s, (244, 222, 170), r)
-            text(s, R.STAT_NAME.get(k, 'Open locks'), r.x + 6, r.centery, 23, 't', INK, 'lm')
+            text(s, R.POINT_NAME[k], r.x + 6, r.centery, 23, 't', INK, 'lm')
             v = f'{int(round(st[k]))}' if k != 'lock' else f'{int(h.lock())}'
             text(s, v, r.right - 6, r.centery, 22, 'n', (40, 84, 150), 'rm')
         pygame.draw.line(s, (176, 140, 96), (338, 670), (798, 670), 2)
@@ -513,10 +505,8 @@ class PartyScreen(Screen):
         if kind == 'spell':
             return spell_lines(k, h)
         if kind == 'stat':
-            if k == 7:
-                return [('Open locks', 25, 'b', INK), ('Skill to open chests without waking the trap.', 21, 't', INK)]
-            q = ['hp', 'atk', 'dfn', 'ini', 'reg', 'int', 'pow'][k]
-            return [(R.STAT_NAME[q], 25, 'b', INK), (R.STAT_HELP[q], 21, 't', INK)]
+            q = list(R.POINT)[k]
+            return [(R.POINT_NAME[q], 25, 'b', INK), (R.POINT_HELP[q], 21, 't', INK)]
         return None
 
 
@@ -526,29 +516,59 @@ class LevelScreen(Screen):
 
     def __init__(self, app, h):
         super().__init__(app)
-        self.h, self.put, self.sel, self.at = h, {s: 0 for s in R.STATS}, [], None
+        self.h, self.put, self.sel, self.at = h, {s: 0 for s in R.POINT}, [], None
         self.can = sorted(h.learnable(), key=lambda k: (k in h.spells, -R.SPELLS[k]['tier'], R.SPELLS[k]['name']))
-        self.top = 0
+        self.top, self.hold = 0, None
         self.build()
 
     left = property(lambda s: s.h.free - sum(s.put.values()))
 
     def build(self):
         self.buttons = []
-        for n, k in enumerate(R.STATS):
+        for n, k in enumerate(R.POINT):
             y = 236 + n * 74
             self.buttons.append(Button((544, y, 46, 46), '-', lambda k=k: self.add(k, -1), None, 'tan', None, self.put[k] > 0, size=30))
             self.buttons.append(Button((650, y, 46, 46), '+', lambda k=k: self.add(k, 1), None, 'green', None, self.left > 0, size=30, lit=False))
-        n = len([h for h in self.game.party if (h.free or h.picks) and h is not self.h])
+        n, enter = self.next(), (pygame.K_RETURN, pygame.K_KP_ENTER)
         done = not self.left and (len(self.sel) >= min(self.h.picks, len(self.can)))
-        self.buttons.append(Button((1230, 806, 330, 62), 'Next hero' if n else 'Done', self.done, None, 'green' if done else 'tan', (pygame.K_RETURN, pygame.K_KP_ENTER), lit=done))
+        if n:
+            self.buttons.append(Button((764, 806, 230, 62), 'Done', self.done, None, 'tan'))
+        self.buttons.append(Button((1230, 806, 330, 62), 'Next hero' if n else 'Done', lambda: self.done(n), None, 'green' if done else 'tan', enter, lit=done))
         self.app.dirty = True
 
     def add(self, k, d):
         self.put[k] += d
         self.build()
 
-    def done(self):
+    def knob(self):
+        """The + or - under the pointer."""
+        p = self.app.mouse()
+        return next((b for b in self.buttons if b.label in ('+', '-') and b.r.collidepoint(p)), None)
+
+    def handle(self, e):
+        super().handle(e)
+        if e.type == pygame.MOUSEBUTTONUP:
+            self.hold = None
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.knob():
+            self.hold = .4
+
+    def update(self, dt):
+        super().update(dt)
+        if self.hold is not None:               # while the button is kept down it goes on by itself
+            self.hold -= dt
+            b = self.knob()
+            if self.hold <= 0 and b and b.on:
+                self.hold = .06
+                b.act()
+
+    def next(self):
+        """The next hero, round the party, who has points to spend or a spell to choose."""
+        p = self.game.party
+        i = p.index(self.h)
+        return next((q for q in p[i + 1:] + p[:i] if q.free or q.picks and q.learnable()), None)
+
+    def done(self, then=None):
+        """Keeps what was chosen, if anything, and goes to another hero or back to the page below."""
         h = self.h
         was = h.maxhp, h.maxsp
         for k, n in self.put.items():
@@ -564,11 +584,8 @@ class LevelScreen(Screen):
             h.picks -= 1
         if self.sel or any(self.put.values()):
             self.app.play('levelup')
-        p = self.game.party
-        i = p.index(h)
-        q = next((q for q in p[i + 1:] + p[:i] if q.free or q.picks), None)
-        if q and (self.sel or any(self.put.values())):
-            self.app.swap(LevelScreen(self.app, q))
+        if then:
+            self.app.swap(LevelScreen(self.app, then))
         else:
             self.app.pop()
 
@@ -614,18 +631,20 @@ class LevelScreen(Screen):
         text(s, f'{R.CLASSES[h.cls]["name"]}, level {h.level}', 192, 94, 26, 't', INK)
         n = self.left
         text(s, f'{n} {"point" if n == 1 else "points"} to spend' if n else 'All points are spent.' if h.free else 'No points to spend.', 192, 132, 30, 'b', (40, 106, 38) if n else SOFT)
-        st = h.totals()[0]
-        for i, k in enumerate(R.STATS):
+        st = dict(h.totals()[0], lock=int(h.lock()))
+        for i, k in enumerate(R.POINT):
             y = 214 + i * 74 + 22
             if i % 2 == 0:
                 pygame.draw.rect(s, (238, 216, 172), (40, y - 14, 668, 74))
-            text(s, R.STAT_NAME[k], 54, y - 10, 28, 'b', INK)
-            ui.para(s, R.STAT_HELP[k], 54, y + 22, 400, 17, 't', SOFT, .92)
-            v = int(round(st[k])) + self.put[k] * R.POINT[k]
+            x = text(s, R.POINT_NAME[k], 54, y - 10, 28, 'b', INK).right
+            text(s, R.per_level(h.cls, k), x + 14, y - 4, 21, 'b', (40, 106, 38))
+            ui.para(s, R.POINT_HELP[k], 54, y + 22, 400, 17, 't', SOFT, .92)
+            each = R.point(h.cls, k)
+            v = int(round(st[k] + self.put[k] * each))
             text(s, v, 520, y + 23, 27, 'n', (40, 106, 38) if self.put[k] else (40, 84, 150), 'rm')
-            text(s, f'+{self.put[k] * R.POINT[k]}' if self.put[k] else f'by {R.POINT[k]}', 620, y + 23, 23 if self.put[k] else 20, 'b' if self.put[k] else 't', OK if self.put[k] else SOFT, 'mm')
-        text(s, 'More spell points come from Intelligence, stronger spells from Spell Power.', 374, 822, 19, 't', SOFT, 'mm')
-        text(s, 'The points can also wait for another day.', 374, 846, 19, 't', SOFT, 'mm')
+            text(s, f'+{self.put[k] * each:g}' if self.put[k] else f'by {each:g}', 620, y + 23, 23 if self.put[k] else 20, 'b' if self.put[k] else 't', OK if self.put[k] else SOFT, 'mm')
+        text(s, 'More spell points come from Intelligence, stronger spells from Spell Power.', 374, 830, 19, 't', SOFT, 'mm')
+        text(s, 'They can also wait for another day. Keep the button down to go faster.' if h.free > 6 else 'The points can also wait for another day.', 374, 853, 19, 't', SOFT, 'mm')
         q = h.picks - len(self.sel)
         text(s, 'Choose a new spell' if h.picks == 1 else f'Choose {h.picks} spells' if h.picks else 'Spells', 1162, 66, 38, 'title', RED, 'mm')
         if h.picks:
@@ -646,7 +665,7 @@ class LevelScreen(Screen):
                 known = h.spells.get(k, 0)
                 text(s, sp['name'] + (' ' + R.ROMAN[known + 1] if known else ''), r.x + 60, r.y + 4, 24, 'b', INK, fit=250)
                 text(s, f'{R.SCHOOL_NAME[sp["school"]]}, circle {sp["tier"]}' + (', higher rank' if known else ''), r.x + 60, r.y + 31, 18, 't', (150, 70, 10) if known else SOFT)
-                text(s, R.spell_cost(k, known + 1), r.right - 10, r.centery, 21, 'n', (40, 80, 160), 'rm')
+                text(s, sp['cost'], r.right - 10, r.centery, 21, 'n', (40, 80, 160), 'rm')
             if len(self.can) > 20:
                 text(s, 'Mouse wheel for more', 1162, 802 - 24, 18, 't', SOFT, 'mb')
         elif h.spells:

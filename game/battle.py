@@ -5,7 +5,9 @@ import random
 import rules as R
 
 QUICK_ENEMY = 1.15          # x health and x attack: about 30% stronger overall
-MELEE_BACK = .6             # melee damage from the back row
+DAZE = .55                  # chance that a blow costs the next turn, for each part of the whole health that it takes: half the health, one in four
+MELEE_BACK = .85     # strength of a blow given from the second row
+REACH = .6           # masters are big: this share of their blows can fall on anybody, not only on the first row
 
 
 class Unit:
@@ -21,12 +23,15 @@ class Unit:
         self.res, self.tags, self.moves = {}, (), []
         self.hero = None            # rules.Hero behind this unit
         self.key = None             # key in rules.ENEMIES
+        self.who = ''               # name for the dice
         self.summoner = None
         self.boss = False
         self.turns = 0
         self.charge = None
         self.called = 0
         self.reborn = False
+        self.dazed = False          # has just lost a turn: nobody can take another one from it until it acts
+        self.raised = False         # a hero comes back from the dead only once in each fight
         self.time = 0.0
         self.big = False
 
@@ -45,7 +50,7 @@ class Unit:
 
 def hero_unit(h, row):
     st = h.totals()[0]
-    u = Unit(h.name, 0, h.level, h.cls, h.maxhp, st['atk'], st['dfn'], st['ini'], row, h.ranged, h.sp, h.maxsp, st['pow'], st['reg'], st['int'] * .045)
+    u = Unit(h.name, 0, h.level, h.cls, h.maxhp, st['atk'], st['dfn'], st['ini'], row, h.ranged, h.sp, h.maxsp, st['pow'], st['reg'], h.maxsp * .015)
     u.hp, u.hero, u.wfx = h.hp, h, dict(h.totals()[1])
     if h.fx('resfire'):
         u.res['fire'] = max(.2, 1 - h.fx('resfire') / 100)
@@ -63,33 +68,52 @@ def enemy_unit(key, lv, side=1, mult=1.0):
 
 
 class Battle:
-    def __init__(self, heroes, foes, ammo=None, potions=None, rng=None, mult=1.0, ambush=0):
-        """heroes: rules.Hero list in marching order (first two in front). foes: list of (key, level). ambush 1: enemies first; -1: heroes first."""
-        self.rng = rng or random.Random()
+    def __init__(self, heroes, foes, ammo=None, potions=None, rng=None, mult=1.0, ambush=0, key=None):
+        """heroes: rules.Hero list in marching order (first two in front). foes: list of (key, level). ambush 1: enemies first; -1: heroes first.
+        key: name of a quick fight. With it every turn of everybody has its own dice, and they are always the same. Without it they are new every time."""
+        self.rng, self.key = rng or random.Random(), key
         self.ammo = ammo if ammo is not None else {}
         self.potions = potions if potions is not None else {}
-        self.units = [hero_unit(h, 0 if i < 2 else 1) for i, h in enumerate(heroes)]
+        self.units, n = [], {}
+        for i, h in enumerate(heroes):
+            u = hero_unit(h, 0 if i < 2 else 1)
+            n[h.cls] = n.get(h.cls, 0) + 1
+            u.who = f'hero {h.cls} {n[h.cls]}'      # neither the name nor the place in the row: both can be changed
+            self.units.append(u)
         n = {}
         for k, l in foes:
             u = enemy_unit(k, l, 1, mult)
             n[u.name] = n.get(u.name, 0) + 1
             u.tag = n[u.name]
+            u.who = f'foe {k} {u.tag}'
             self.units.append(u)
         for u in self.units:
+            self.dice(u)
             u.time = u.delay() * self.rng.uniform(.35, 1.0) * (1 if not ambush else (.4 if (ambush > 0) == (u.side == 1) else 1.15))
         self.clock, self.foes, self.dead_foes, self.log = 0.0, foes, [], []
         self.boss = next((u for u in self.units if u.boss), None)
+
+    def dice(self, u):
+        """The dice of one turn in a quick fight. They depend on nothing that happened before, so neither loading the game nor walking a little rolls them again."""
+        if self.key:
+            self.rng = random.Random(f'{self.key} {u.who} {u.turns}')
 
     # -- who is where
     def side(self, s, alive=True):
         return [u for u in self.units if u.side == s and (u.alive or not alive)]
 
     def front(self, s):
+        """Those who can be reached with a blade. Summoned creatures fight in the first row, but they do not hold it: with no hero left there, nobody is safe behind."""
         a = self.side(s)
-        return [u for u in a if u.row == 0] or a
+        f = [u for u in a if u.row == 0]
+        return f if any(not u.summoner for u in f) else a
 
     def reach(self, u):
         return self.side(1 - u.side) if u.ranged else self.front(1 - u.side)
+
+    def lots(self, a):
+        """The same people always in the same order, for the dice: two heroes who change places in their row do not change anybody's luck."""
+        return sorted(a, key=lambda u: u.who)
 
     @property
     def over(self):
@@ -100,8 +124,8 @@ class Battle:
         return any(u.alive for u in self.units if u.hero) and not self.side(1)
 
     def order(self, n=10):
-        """Next n turns, for the bar at the top."""
-        t = [[u.time, i, u] for i, u in enumerate(self.units) if u.alive]
+        """Next n turns, for the bar at the top. Whoever is stunned moves to the right at once: only the turns in which somebody can act are here."""
+        t = [[u.time + (u.fx['stun'][1] * u.delay() if 'stun' in u.fx else 0), i, u] for i, u in enumerate(self.units) if u.alive]
         out = []
         while t and len(out) < n:
             q = min(t, key=lambda a: (a[0], a[1]))
@@ -109,13 +133,17 @@ class Battle:
             q[0] += q[2].delay()
         return out
 
+    def fallen(self):
+        """The heroes who can still be raised: nobody comes back twice in the same fight."""
+        return [u for u in self.units if u.hero and not u.alive and not u.raised]
+
     # -- numbers
     def _hit(self, a, d, power, el='phys', crit=1.0, pierce=1.0):
         D = d.eff('dfn') * pierce
         n = power * power / (power + D) * self.rng.uniform(.88, 1.12) * d.res.get(el, 1) * crit
         if d.hero and d.hero.cls == 'knight':
             n *= .9
-        if a.hero and a.hero.cls == 'paladin' and ('undead' in d.tags or 'demon' in d.tags):
+        if a.hero and a.hero.cls == 'paladin' and 'undead' in d.tags:
             n *= 1.3
         return max(1 if d.res.get(el, 1) > 0 else 0, int(round(n)))
 
@@ -128,12 +156,21 @@ class Battle:
         if d.hp <= 0:
             self._die(d, ev)
 
+    def _daze(self, v, n, ev, chance=0.0):
+        """A blow can cost the next turn: the more of the whole health it takes, the more often. That is why it hardly ever happens to a master. chance: that of the move itself."""
+        if v.alive and not v.dazed and self.rng.random() < max(chance, DAZE * n / v.maxhp):
+            self._stun(v, 1, ev, 'Stunned')
+
+    def _stun(self, v, turns, ev, text):
+        v.dazed = True
+        self._effect(v, 'stun', 1, turns, ev, text)
+
     def _die(self, d, ev):
-        e = R.ENEMIES.get(d.key) if d.key and not d.summoner else None
+        e = R.ENEMIES.get(d.key) if d.key else None
         if e and e.get('rebirth') and not d.reborn:
             d.reborn, d.hp, d.fx, d.charge = True, d.maxhp * e['rebirth'], {}, None
             d.fx['atk+'], d.fx['ini+'] = [.22, 999], [.22, 999]
-            ev.append(dict(t='rebirth', u=d, text=e.get('reborn', 'The last flame refuses to die!'), el='fire' if e.get('final') else 'dark'))
+            ev.append(dict(t='rebirth', u=d, text=e.get('reborn', 'The last flame refuses to die!'), el='fire' if e.get('final') or d.summoner else 'dark'))
             return
         d.fx, d.charge = {}, None
         ev.append(dict(t='die', u=d))
@@ -173,6 +210,7 @@ class Battle:
         self.clock = u.time
         ev = []
         u.turns += 1
+        self.dice(u)
         if 'poison' in u.fx:
             self._damage(u, max(1, int(round(u.fx['poison'][0]))), 'poison', ev)
             if not u.alive:
@@ -188,6 +226,7 @@ class Battle:
             ev.append(dict(t='stunned', u=u))
             self._end(u)
             return None, ev
+        u.dazed = False
         return u, ev
 
     def _end(self, u):
@@ -202,6 +241,10 @@ class Battle:
         ev, k = [], action[0]
         if k == 'attack':
             self._attack(u, action[1], ev, action[2] if len(action) > 2 else None)
+            if u.key and u.alive and self.rng.random() < R.ENEMIES[u.key].get('twice', 0):     # some creatures strike again at once, the same enemy or another
+                v = self._prey(u, u.eff('atk'))
+                if v:
+                    self._attack(u, v, ev)
         elif k == 'spell':
             self._spell(u, action[1], action[2] if len(action) > 2 else None, ev)
         elif k == 'item':
@@ -245,6 +288,7 @@ class Battle:
                 self._effect(v, 'poison', max(1, n * .30 * pr), 4, ev, 'Poisoned')
             if u.wfx.get('ice') and rng.random() < .45 and not v.boss:
                 self._effect(v, 'ini-', .22, 2, ev, 'Slowed')
+            self._daze(v, n, ev)
         if bow and ammo and not extra and u.hero.cls == 'ranger' and rng.random() < .25:
             t = v if v.alive else (rng.choice(self.reach(u)) if self.reach(u) else None)
             if t and (self.ammo.get(ammo, 0) > 0):
@@ -258,7 +302,7 @@ class Battle:
         return u.eff('pow') * R.rank_mult(r) * aff
 
     def cost(self, u, sid):
-        return int(round(R.spell_cost(sid, u.hero.spells.get(sid, 1)) * (1 - min(50, u.wfx.get('spcost', 0)) / 100)))
+        return int(round(R.SPELLS[sid]['cost'] * (1 - min(50, u.wfx.get('spcost', 0)) / 100)))      # the same at every rank
 
     def targets(self, u, sid):
         """'foe', 'ally', 'dead' or None when the spell needs no target."""
@@ -269,7 +313,7 @@ class Battle:
         if u.sp < self.cost(u, sid):
             return False
         if R.SPELLS[sid]['kind'] == 'revive':
-            return any(q.hero and not q.alive for q in self.units)
+            return bool(self.fallen())
         return True
 
     def _strike(self, u, v, s, P, ev, mult=1.0):
@@ -291,11 +335,13 @@ class Battle:
                 self._effect(v, 'poison', max(1, q * q / (q + v.eff('dfn') * .6) * s['poison'][0] * v.res.get('poison', 1)), s['poison'][1], ev, 'Poisoned')
             if s.get('slow'):
                 self._effect(v, 'ini-', s['slow'][0] * (.5 if v.boss else 1), s['slow'][1], ev, 'Slowed')
+            if s['kind'] in ('dmg', 'chain'):       # neither poison, nor what is returned by thorns, nor what falls on everybody at once
+                self._daze(v, n, ev)
 
     def _spell(self, u, sid, v, ev):
         s, P = R.SPELLS[sid], self.spell_power(u, sid)
         u.sp = max(0, u.sp - self.cost(u, sid))
-        k, mine, foes = s['kind'], self.side(u.side), self.side(1 - u.side)
+        k, mine, foes = s['kind'], self.lots(self.side(u.side)), self.lots(self.side(1 - u.side))
         area = foes if k in ('all', 'chain', 'curseall') else mine if k in ('healall', 'buffall', 'regenall', 'cleanse') else [v] if v else []
         ev.append(dict(t='cast', u=u, spell=sid, vs=list(area), el=s.get('el')))
         hb = 1 + u.wfx.get('heal', 0) / 100
@@ -306,7 +352,7 @@ class Battle:
                 self._strike(u, q, s, P, ev)
         elif k == 'chain':
             for _i in range(s['n']):
-                a = self.side(1 - u.side)
+                a = self.lots(self.side(1 - u.side))
                 if a:
                     self._strike(u, self.rng.choice(a), s, P, ev)
         elif k in ('heal', 'healall'):
@@ -326,10 +372,10 @@ class Battle:
             for q in foes:
                 self._effect(q, s['stat'] + '-', s['v'] * (1 + .08 * (r - 1)) * (.6 if q.boss else 1), s['turns'], ev, dict(atk='Attack down', dfn='Defense down', ini='Slower')[s['stat']])
         elif k == 'hold':
-            if v.boss or self.rng.random() > s['chance']:
+            if v.boss or v.dazed or self.rng.random() > s['chance']:
                 ev.append(dict(t='resist', u=v))
             else:
-                self._effect(v, 'stun', 1, s['turns'], ev, 'Held')
+                self._stun(v, s['turns'], ev, 'Held')
         elif k == 'cleanse':
             for q in mine:
                 self._cleanse(q, ev)
@@ -346,8 +392,9 @@ class Battle:
             ev.append(dict(t='fx', u=u, fx='cleanse', text='Cleansed'))
 
     def _revive(self, v, frac, ev):
-        if v.alive or not v.hero:
+        if v.alive or not v.hero or v.raised:
             return
+        v.raised = True
         v.hp, v.fx, v.time = max(1, int(v.maxhp * frac)), {}, self.clock + v.delay()
         ev.append(dict(t='revive', u=v, hp=v.hp))
 
@@ -356,14 +403,12 @@ class Battle:
             if q.summoner is u and q.alive:
                 q.hp = 0
                 ev.append(dict(t='leave', u=q))
-        lv = max(1, min(u.level + 2, P / 8.5))
-        a, b = R.enemy_stats(what, int(lv)), R.enemy_stats(what, int(lv) + 1)
-        f = lv - int(lv)
-        q = enemy_unit(what, int(lv), u.side)
-        q.maxhp = q.hp = int((a['hp'] + (b['hp'] - a['hp']) * f) * (1.0 if u.hero else 1))
-        q.atk, q.dfn, q.ini = (a[s] + (b[s] - a[s]) * f for s in ('atk', 'dfn', 'ini'))
+        t = R.summon_stats(what, P)
+        q = enemy_unit(what, t['lv'], u.side)
+        q.maxhp = q.hp = int(t['hp'])
+        q.atk, q.dfn, q.ini = t['atk'], t['dfn'], t['ini']
         q.pow, q.reg = q.atk, q.maxhp * R.ENEMIES[what].get('regen', 0)
-        q.summoner, q.row, q.boss = u, 0, False
+        q.summoner, q.row, q.boss, q.who = u, 1 if q.ranged else 0, False, f'{what} of {u.who}'
         q.time = self.clock + q.delay() * .7
         self.units.append(q)
         ev.append(dict(t='summon', u=q, by=u))
@@ -398,13 +443,13 @@ class Battle:
     # -- special attacks of enemies and summoned creatures
     def _move(self, u, m, v, ev):
         k, el = m['k'], m.get('el', 'phys')
-        foes = self.side(1 - u.side)
-        area = foes if k == 'all' else self.front(1 - u.side) if k == 'front' else [v] if v else []
+        foes = self.lots(self.side(1 - u.side))
+        area = foes if k == 'all' else self.lots(self.front(1 - u.side)) if k == 'front' else [v] if v else []
         ev.append(dict(t='move', u=u, v=v, name=m['name'], k=k, el=el, vs=list(area), shot=u.ranged and k == 'attack'))
         if k in ('attack', 'all', 'front', 'multi'):
             for q in (area if k != 'multi' else [None] * m['n']):
                 if q is None:
-                    a = self.reach(u)
+                    a = self.lots(self.reach(u))
                     if not a:
                         break
                     q = self.rng.choice(a)
@@ -421,8 +466,8 @@ class Battle:
                         self._effect(q, 'poison', max(1, p * p / (p + q.eff('dfn')) * m['poison'][0]), m['poison'][1], ev, 'Poisoned')
                     if m.get('slow'):
                         self._effect(q, 'ini-', *m['slow'], ev, 'Slowed')
-                    if m.get('stun') and self.rng.random() < m['stun']:
-                        self._effect(q, 'stun', 1, 1, ev, 'Stunned')
+                    if k != 'all':
+                        self._daze(q, n, ev, m.get('stun', 0))
         elif k == 'curse':
             for q in foes:
                 self._effect(q, m['stat'] + '-', m['v'], m['turns'], ev, dict(atk='Attack down', dfn='Defense down')[m['stat']])
@@ -448,6 +493,7 @@ class Battle:
                             break
                         q = enemy_unit(what, max(1, u.level - 2), 1)
                         q.time, q.tag = self.clock + q.delay() * self.rng.uniform(.6, 1.1), len([x for x in self.units if x.key == what]) + 1
+                        q.who = f'foe {what} {q.tag}'
                         self.units.append(q)
                         ev.append(dict(t='summon', u=q, by=u))
 
@@ -488,16 +534,16 @@ class Battle:
         return ('attack', self._prey(u, u.eff('atk')))
 
     def _prey(self, u, power):
-        a = self.reach(u)
+        a = self.lots(self.side(1 - u.side) if u.boss and self.rng.random() < REACH else self.reach(u))
         if not a:
             return None
-        w = []
+        w, sly = [], 1.0 if u.boss else .35       # masters go for the wounded and finish what they began, the rest strike more or less at anybody
         for v in a:
             n = power * power / (power + v.eff('dfn'))
-            q = .75 + 1.0 * (1 - v.hp / v.maxhp) + min(1.2, n / max(1, v.hp)) * .9
+            q = .75 + sly * (1 - v.hp / v.maxhp) + min(1.2, n / max(1, v.hp)) * .9 * sly
             if n >= v.hp:
-                q += 2.2
-            if v.maxsp > 60 and u.ranged:
+                q += 2.2 * sly ** 1.5
+            if v.pow > v.atk and u.ranged:
                 q += .5
             if v.summoner:
                 q *= .7
@@ -515,11 +561,18 @@ class Battle:
     def auto(self, u, potions=True):
         h, foes, mine = u.hero, self.side(1), [q for q in self.side(0)]
         P = lambda k: self.spell_power(u, k)
-        can = {k for k in h.spells if self.can_cast(u, k)}
-        dead = [q for q in self.units if q.hero and not q.alive]
-        low = min(mine, key=lambda q: q.hp / q.maxhp)
-        danger = sum(q.eff('atk') for q in foes) * .5
+        can = [k for k in h.spells if self.can_cast(u, k)]
+        dead = self.fallen()
         big = self.boss is not None and self.boss.alive
+        # who may fall to the next blow of a master, and would not with some more health
+        def weak(q):
+            f = q.hp / q.maxhp
+            if big and not q.summoner and f < .8:
+                n = self._blow(q, foes) * 1.05
+                if q.hp <= n < q.maxhp * .92:
+                    f = min(f, .30)
+            return f
+        low = min(mine, key=weak)
         hurt = sum(1 for q in mine if q.hp < q.maxhp * .62)
         warn = any(q.charge for q in foes)
         if dead and potions and 'phoenix' in self.potions:
@@ -530,30 +583,32 @@ class Battle:
             for k in ('divine', 'massheal'):
                 if k in can and (k != 'divine' or hurt >= 3 or low.hp < low.maxhp * .4):
                     return ('spell', k, None)
-        if low.hp < low.maxhp * .48 and 'heal' in can and P('heal') * 1.9 > low.maxhp * .12:
+        drink = next((k for k in ('heal4', 'heal3', 'heal2', 'heal1') if k in self.potions), 'elixir' if 'elixir' in self.potions else None) if potions and not low.summoner else None
+        gulp = R.POTIONS[drink]['v'] or low.maxhp if drink else 0
+        cure = (R.SPELLS['heal']['flat'] + P('heal') * R.SPELLS['heal']['m']) * (1 + u.wfx.get('heal', 0) / 100) if 'heal' in can else 0
+        if weak(low) < .48 and low.hp < low.maxhp * .8 and cure > max(low.maxhp * .2, gulp * .7):
             return ('spell', 'heal', low)
-        if low.hp < low.maxhp * .34 and potions and not low.summoner:
-            for k in ('heal4', 'heal3', 'heal2', 'heal1', 'elixir'):
-                if k in self.potions and R.POTIONS[k]['v'] > low.maxhp * .14 or k == 'elixir' and k in self.potions:
-                    return ('item', k, low)
-        if u.maxsp > 50 and u.sp < u.maxsp * .15 and potions and (big or len(foes) > 2):
+        if weak(low) < .34 and low.hp < low.maxhp * .75 and max(gulp, cure) > low.maxhp * .1:
+            return ('item', drink, low) if gulp > cure else ('spell', 'heal', low)
+        if u.pow > u.atk and u.sp < max(9, u.maxsp * .15) and potions and (big or len(foes) > 2):
             for k in ('mana4', 'mana3', 'mana2', 'mana1'):
                 if k in self.potions and R.POTIONS[k]['v'] > u.maxsp * .12:
                     return ('item', k, u)
         need = sum(q.hp for q in foes)
         worth = need > sum(q.eff('atk') for q in mine) * 1.1
         if worth and not any(q.summoner is u and q.alive for q in self.units):
-            for k in ('dragon', 'demon', 'golem', 'troll', 'spider', 'skeleton', 'wolf'):
-                if k in can and P(k) / 8.5 > u.level * .55:
+            for k in ('dragon', 'phoenix', 'skeletonking', 'golem', 'wraith', 'troll', 'archer', 'spider', 'skeleton', 'wolf'):
+                if k in can and P(k) / R.CALL > R.S(u.level) * .5:
                     return ('spell', k, None)
         if big or need > 5 * sum(q.eff('atk') for q in mine):
+            rich = lambda k: k in can and (self.cost(u, k) < u.sp * .45 or u.pow < u.atk)     # magic does not come back in a fight: it is not all for this
             for k, tag in (('timewarp', 'ini+'), ('bless', 'atk+'), ('ward', 'dfn+')):
-                if k in can and sum(1 for q in mine if tag in q.fx) < len(mine) / 2 and self.rng.random() < .7:
+                if rich(k) and sum(1 for q in mine if tag in q.fx) < len(mine) / 2 and self.rng.random() < .7:
                     return ('spell', k, None)
             for k, tag in (('curse', 'atk-'), ('slow', 'ini-')):
-                if k in can and not any(tag in q.fx for q in foes) and self.rng.random() < .5:
+                if rich(k) and not any(tag in q.fx for q in foes) and self.rng.random() < .5:
                     return ('spell', k, None)
-            if 'haste' in can and self.rng.random() < .5:
+            if rich('haste') and self.rng.random() < .5:
                 q = max((q for q in mine if q.hero and 'ini+' not in q.fx), key=lambda q: max(q.atk, q.pow), default=None)
                 if q:
                     return ('spell', 'haste', q)
@@ -589,6 +644,17 @@ class Battle:
                 best, act = val, ('spell', k, tv if s['kind'] == 'dmg' else None)
         return act or ('attack', self.rng.choice(reach), 'arrow')
 
+    def _blow(self, q, foes):
+        """The hardest blow that this hero can expect from one enemy now."""
+        out, first = 0, self.front(q.side)
+        for v in foes:
+            if not v.ranged and q not in first and not v.charge:
+                continue
+            m = v.charge['m'] if v.charge else max([1.0] + [m['m'] for m in v.moves if m['k'] in ('attack', 'front', 'all')])
+            p, el = v.eff('atk') * m, v.charge.get('el', 'phys') if v.charge else 'phys'
+            out = max(out, p * p / (p + q.eff('dfn')) * q.res.get(el, 1))
+        return out
+
     def _value(self, n, v):
         n = min(n, v.hp * 1.05)
         k = n / v.hp
@@ -615,23 +681,12 @@ class Battle:
                 u.hero.hp, u.hero.sp = float(max(0, u.hp)), float(max(0, u.sp))
 
 
-ODDS = ['Trivial', 'Easy', 'Fair', 'Hard', 'Deadly', 'Hopeless']
-
-
-def rehearse(heroes, foes, ammo, potions, seed=0, mult=1.0):
-    """Plays one copy of the fight without touching the party. Returns how it went: 1 perfect ... 0 defeat."""
-    b = Battle(heroes, foes, dict(ammo), dict(potions), random.Random(seed), mult)
-    w = b.run(settle=False)
-    if not w:
-        return 0.0
-    H = [u for u in b.units if u.hero]
-    was = sum(1 for h in heroes if h.alive)
-    dead = was - sum(1 for u in H if u.alive)
-    return max(.25, 1 - .22 * dead - .25 * (1 - sum(u.hp for u in H) / max(1, sum(h.hp for h in heroes))))
-
-
-def verdict(results):
-    """Danger 0..5 from several rehearsals."""
-    n, w = len(results), sum(1 for r in results if r > 0) / max(1, len(results))
-    q = sum(results) / max(1, n)
-    return 5 if w < .08 else 4 if w < .45 else 3 if w < .85 else 2 if q < .84 else 1 if q < .94 else 0
+def usual(make, n=15):
+    """Quick combat has neither good nor bad luck: it is fought n times in the head, and the one in the middle, from the worst to the best, is what happens.
+    make(k): a copy of the fight with the dice number k. Returns that number."""
+    out = []
+    for k in range(n):
+        b = make(k)
+        won = b.run(settle=False)
+        out.append((won, sum(u.hp / u.maxhp for u in b.units if u.hero) if won else -sum(u.hp / u.maxhp for u in b.side(1)), k))
+    return sorted(out)[n // 2][2]

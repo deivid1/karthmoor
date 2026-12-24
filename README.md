@@ -8,7 +8,7 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 |---|---|
 | ![The wizard casts a fireball on a band of goblins and an orc](docs/combat.jpg) | ![The party on the map, near a mine and a magic tower](docs/map.jpg) |
 | **Dungeons with their own maps** | **Know your enemies before you attack** |
-| ![The party inside a mine, with goblins, an ogre and chests around](docs/dungeon.jpg) | ![A band of five skeletons, with their levels and how dangerous they look](docs/encounter.jpg) |
+| ![The party inside a mine, with ogres, giant spiders and chests around](docs/dungeon.jpg) | ![A band of five skeletons, with their levels and how dangerous they look](docs/encounter.jpg) |
 | **Equipment sets that grow stronger with every piece** | **Choose four heroes among eight classes** |
 | ![The equipment page, showing a piece of the Wolfpelt Set](docs/equipment.jpg) | ![The page to choose the party](docs/party.jpg) |
 
@@ -20,6 +20,7 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 | Key | |
 |---|---|
 | Arrows, WASD or click | walk |
+| Tab | the whole map, as far as you have seen it |
 | F5 | save, anywhere except in combat |
 | F9 | load |
 | F11 | full screen or window |
@@ -27,10 +28,13 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 
 ## What is in it
 
-- 8 classes to build your party, 35 spells and 16 equipment sets.
-- 8 lands, 15 dungeons and 84 kinds of enemies, 23 of them bosses with a name of their own.
-- Initiative decides who acts and how often. Three commands: attack, spell and item.
-- Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. A single number changes the difficulty: `HARD`, in `game/rules.py`.
+- 8 classes to build your party, balanced so that none is better than the others in the long run, 38 spells and 16 equipment sets.
+- 8 lands, 15 dungeons and 86 kinds of enemies, 23 of them bosses with a name of their own.
+- Initiative decides who acts and how often. Three commands: attack, spell and item. A heavy blow can stun.
+- Magic is scarce. Ten creatures can be summoned, up to a dragon, a phoenix or the Skeleton King.
+- Locked chests with traps: the harder the lock, the better the treasure and the worse the explosion.
+- Loading a game does not change what a chest, a night or a quick fight will bring. Only the fights you play yourself are different every time.
+- Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. Tuned with hundreds of simulated adventures: a party that goes straight from boss to boss beats one of them in ten tries, and the last one in a hundred. Gaining levels on the roads, whole sets and legendary items change that. A single number changes the difficulty: `HARD`, in `game/rules.py`. For a gentler start, *Options → Cheat* gives the whole party 10 levels when a new game begins.
 
 Made with Python and pygame. The drawings, the music and the sounds were created for this game.
 

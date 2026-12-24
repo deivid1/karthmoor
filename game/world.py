@@ -13,13 +13,16 @@ import rules as R
 from ui import DATA, SAVES
 
 DAY = 288                   # steps in a day, five minutes each
-HP_STEP, SP_STEP = .12, .02  # x regeneration and x intelligence, recovered with every step
+HP_STEP, SP_STEP = .12, .005     # x regeneration, and x all the spell points of the hero: recovered with every step
 QUICK = B.QUICK_ENEMY
-VERSION = 1
+EVEN = (1.3, .32, 9), (3.23, 0, 6)      # how strong a group is, next to the party, when it wins half of the fights (a * level ** b), and how fast that changes (k). Ordinary groups, groups with a master
+VERSION = 2         # of the saved games: those of another version have other creatures and other rules, and are not opened
 
 # How uneven the fixed enemies are: share of the groups, levels above the place, how crowded, how good the reward
-TIERS = [dict(name='stragglers', share=.24, lv=-1, hard=-.75, luck=0), dict(name='band', share=.36, lv=0, hard=0, luck=.1), dict(name='strong band', share=.24, lv=2, hard=.7, luck=.6), dict(name='guardians', share=.16, lv=5, hard=1.0, luck=1.3)]
+TIERS = [dict(name='stragglers', share=.24, lv=-1, hard=-.55, luck=0), dict(name='band', share=.36, lv=0, hard=.25, luck=.1), dict(name='strong band', share=.24, lv=2, hard=.9, luck=.6), dict(name='guardians', share=.16, lv=5, hard=1.2, luck=1.3)]
 SPOTS, CHESTS = 19, 11      # per region
+ROAD = (.05, .35, .65)       # how hard the groups that attack on the road can be
+KIND = .6, 14              # but the first roads are kinder: so much less at level 1, nothing from this level on
 
 
 # ------------------------------------------------------------------------------------------------ maps as they were painted
@@ -85,6 +88,13 @@ class Place:
         self.foe_at = {(f['i'], f['j']): f for f in self.foes if f['on'] and 'in' not in f}
         self.chest_at = {(c['i'], c['j']): c for c in self.chests if 'in' not in c}
         self.house = {(c['i'], c['j']): c for c in self.chests if 'in' in c}
+
+    def grade(self):
+        """How hard the lock of every chest is, 0 to 4, and with it how good the treasure: as strong as the enemies that live around it, more in a dungeon."""
+        for n, c in enumerate(self.chests):
+            own = next((f['t'] for f in self.foes if f['c'] == n), None)
+            near = sorted((f for f in self.foes if 'in' not in f), key=lambda f: (f['i'] - c['i']) ** 2 + (f['j'] - c['j']) ** 2)[:3]
+            c['hard'] = 4 if c['big'] else own if own is not None else min(3, round(sum(f['t'] for f in near) / len(near)) + (not self.map.outside))
 
     def known(self, i, j):
         return 0 <= i < self.map.cols and 0 <= j < self.map.rows and self.seen[j * self.map.cols + i]
@@ -177,18 +187,19 @@ def fill_world(place, rng):
             q = n / max(1, len(boxes) - 1)
             lv = max(1, round(lo + q * (hi - lo)))
             guarded = rng.random() < (.35 + .3 * q)
-            c = dict(i=s[0], j=s[1], lv=lv, luck=.5, open=False, big=False)
+            c = dict(i=s[0], j=s[1], lv=lv, open=False, big=False)
             if guarded:
                 t = rng.choice([1, 2, 2, 3])
                 f = m.near(s[0], s[1], lambda a, b: (a, b) not in place.foe_at)
                 if f:
-                    c['luck'], c['lv'] = .7 + .45 * t, lv + t
+                    c['lv'] = lv + t
                     put_group(place, f[0], f[1], r, t, lv, reg['bands'], rng, len(place.chests))
             place.chests.append(c)
         for p in m.pois:                    # landmarks: always the same master and the same treasure, not seen from outside
             if p['r'] == r and p['k'] in W.LANDMARK:
-                place.chests.append({'i': p['i'], 'j': p['j'], 'lv': hi + 3, 'luck': 2.2, 'open': False, 'big': True, 'in': True, 'prize': reg['id']})
+                place.chests.append({'i': p['i'], 'j': p['j'], 'lv': hi + 3, 'open': False, 'big': True, 'in': True, 'prize': reg['id']})
                 place.foes.append({'i': p['i'], 'j': p['j'], 'g': [list(e) for e in W.lair(p)['foes']], 't': 3, 'r': r, 'c': len(place.chests) - 1, 'on': True, 'in': True})
+    place.grade()
     place.index()
 
 
@@ -214,7 +225,7 @@ def fill_dungeon(place, rng):
         t = rng.choices([0, 1, 2], [2, 6, 2 + n * .3])[0]
         put_group(place, spots[k][0], spots[k][1], d['r'], t, lo + (hi - lo) * n / max(1, len(keep) - 1) - (1 if t == 2 else 0), d['bands'], rng)
     for c in m.chests:
-        place.chests.append(dict(i=c[0], j=c[1], lv=rng.randint(lo, hi), luck=.8, open=False, big=False))
+        place.chests.append(dict(i=c[0], j=c[1], lv=rng.randint(lo, hi), open=False, big=False))
     b = tuple(m.boss)
     place.foes = [f for f in place.foes if (f['i'], f['j']) != b]
     place.foes.append(dict(i=b[0], j=b[1], g=[[d['boss'], hi]], t=4, r=d['r'], c=None, on=True, boss=True))
@@ -222,15 +233,15 @@ def fill_dungeon(place, rng):
     h = m.near(b[0], b[1], lambda x, y: y < b[1] and (x, y) not in place.foe_at and (x, y) not in place.chest_at) or m.near(b[0], b[1])
     if h:
         place.foes[-1]['c'] = len(place.chests)
-        place.chests.append(dict(i=h[0], j=h[1], lv=hi + 2, luck=2.4, open=False, big=True))
+        place.chests.append(dict(i=h[0], j=h[1], lv=hi + 2, open=False, big=True))
+    place.grade()
     place.index()
 
 
 # ------------------------------------------------------------------------------------------------ the game
 class Game:
     def __init__(self, heroes=None):
-        self.rng = random.Random()          # never saved: after loading, luck is different
-        self.seed = self.rng.randrange(1 << 30)
+        self.seed = random.Random().randrange(1 << 30)      # the luck of the whole game comes from here: see luck()
         self.party = heroes or []
         self.bag, self.gold, self.steps = [], 250, 96
         self.potions, self.ammo = {'heal1': 4, 'mana1': 2, 'antidote': 1}, {'arrow': 0, 'poison': 0}
@@ -241,6 +252,10 @@ class Game:
         self.places, self.shops = {}, {}
         self.inn = None                     # tile of the last inn
         self.calm = 0                       # steps since the last surprise
+        self.risk = 0.0                     # grows with every step until the next one
+        self.roads, self.nights = 0, 0      # surprises on the road and camps so far
+        self.pending = None                 # enemies of the road who are still waiting for their fight
+        self.gift = 0                       # levels that the cheat gave at the beginning
         self.count = dict(fights=0, won=0, lost=0, quick=0, chests=0, blown=0, inns=0, raised=0, played=0.0)
         self.done = False
 
@@ -252,6 +267,26 @@ class Game:
         self.inn = [s['i'], s['j']]
         fill_world(w, random.Random(self.seed))
         w.look(*self.pos, 8)
+
+    def give_levels(self, n):
+        """The cheat of the options: everybody goes up n levels at once, exactly as after a fight. Returns what the page of the new levels shows."""
+        self.gift, ups = n, []
+        for h in self.party:
+            was = (h.level, h.xp)
+            ups.append((h, was, h.add_xp(sum(R.xp_need(l) for l in range(h.level, h.level + n)))))
+            h.hp, h.sp = float(h.maxhp), float(h.maxsp)
+        return dict(gold=0, items=[], potions={}, ammo={}, ups=ups)
+
+    # -- luck
+    def luck(self, *what):
+        """Dice that belong to one thing: a chest, a group, the next night. They are always the same, so loading the game and trying again changes nothing."""
+        return random.Random(' '.join(map(str, (self.seed, *what))))
+
+    def who(self, foe, camp=0):
+        """Name of a fight. The groups of the map are known by their place; those who come by surprise, by how many came before."""
+        return ('foe', self.where, foe['i'], foe['j']) if foe else ('night', self.nights) if camp else ('road', self.roads)
+
+    kinds = property(lambda s: sorted(h.cls for h in s.party))      # what is found must not depend on the order of the party
 
     place = property(lambda s: s.places[s.where])
     map = property(lambda s: s.places[s.where].map)
@@ -285,7 +320,7 @@ class Game:
         for h in self.party:
             if h.alive:
                 h.hp = min(h.maxhp, h.hp + h.stat('reg') * HP_STEP * n)
-                h.sp = min(h.maxsp, h.sp + h.stat('int') * SP_STEP * n)
+                h.sp = min(h.maxsp, h.sp + h.maxsp * SP_STEP * n)
 
     def step(self, i, j):
         """The party moves to a tile. Returns (new tiles seen, surprise group or None)."""
@@ -307,16 +342,45 @@ class Game:
             p = .009 if not any(f.get('boss') and not f['on'] for f in self.place.foes) else .003
         if self.dark() > .6:
             p *= 1.4
-        if self.rng.random() > p:
+        self.risk += p
+        if self.risk < self.luck('road', self.roads).expovariate(1):        # it was decided when the last one ended
             return None
-        self.calm = 0
-        return self.wanderers(self.rng.choice([-.4, -.1, .2]))
+        self.calm, self.risk, self.roads = 0, 0.0, self.roads + 1
+        rng = self.luck('road band', self.roads)
+        self.pending = self.wanderers(rng, rng.choice(ROAD))
+        return self.pending
 
-    def wanderers(self, hard=0.0):
+    here = property(lambda s: W.DUNGEONS[s.where] if s.where != 'world' else W.REGIONS[s.region])
+
+    def wild_level(self, rng):
+        """Level of the random enemies: that of the party, more or less. Levels given by the cheat do not count, or they would bring enemies nobody is dressed for."""
+        lv = min(self.level, max(self.level - self.gift, self.here['lv'][0])) if self.gift else self.level
+        top = self.here['lv'][1] + 1
+        lv = min(lv, top + (lv - top) * (.85 if self.here is W.REGIONS[-1] else .4))        # every land has its own beasts: they grow less than a party that has outgrown the place
+        return max(1, round(lv + rng.triangular(-2.5, 3, 0)))
+
+    def wanderers(self, rng, hard=0.0, lv=None):
         """Random enemies: the kind depends on the land, the level on the party."""
-        pool = W.DUNGEONS[self.where]['bands'] if self.where != 'world' else W.REGIONS[self.region]['bands']
-        lv = max(1, round(self.level + self.rng.triangular(-2.5, 3, 0)))
-        return W.build_group(pool, lv, W.budget(lv, hard), self.rng)
+        lv = lv or self.wild_level(rng)
+        return W.build_group(self.here['bands'], lv, W.budget(lv, hard - KIND[0] * max(0, 1 - (lv - 1) / (KIND[1] - 1))), rng)
+
+    def prowlers(self, rng):
+        """Those who find a camp: R.NIGHT times stronger than the ones on the road, because they are more and of higher levels."""
+        lv, k, best = self.wild_level(rng), R.NIGHT ** .5, None         # threat grows with health and with attack; strength is the product of both
+        goal = k * sum(R.threat(self.wanderers(rng, h, lv)) for h in ROAD * 4) / (4 * len(ROAD))
+        for _i in range(14):
+            g = W.build_group(self.here['bands'], lv, W.budget(lv) * k, rng)
+            while R.threat(g) < goal:
+                n = min(range(len(g)), key=lambda q: g[q][1])
+                if g[n][1] >= lv + 4:
+                    break
+                g[n] = (g[n][0], g[n][1] + 1)
+            d = abs(R.threat(g) / goal - 1)
+            if best is None or d < best[0]:
+                best = d, g
+            if d < .07:
+                break
+        return best[1]
 
     def route(self, target, limit=6000):
         """Shortest way over known land, as a list of tiles. The last one may hold an enemy, a chest or a door."""
@@ -367,27 +431,36 @@ class Game:
         self.place.look(*self.pos)
 
     # -- fights
-    def battle(self, foes, quick=False, ambush=0):
-        """foes: list of (key, level)."""
+    def battle(self, foes, quick=False, ambush=0, foe=None):
+        """foes: list of (key, level). foe: the group of the map they are, if any.
+        A fight played by hand rolls new dice every time. A quick one costs nothing to repeat, so each group has its own dice for it, and they never change."""
         self.count['fights'] += 1
-        b = B.Battle(self.party, [tuple(f) for f in foes], self.ammo, self.potions, self.rng, QUICK if quick else 1.0, ambush)
-        return b
+        foes = [tuple(f) for f in foes]
+        if not quick:
+            return B.Battle(self.party, foes, self.ammo, self.potions, ambush=ambush)
+        name = ' '.join(map(str, (self.seed, 'dice', *self.who(foe, ambush))))
+        make = lambda k, ammo, potions: B.Battle(self.party, foes, ammo, potions, None, QUICK, ambush, f'{name} {k}')
+        return make(B.usual(lambda k: make(k, dict(self.ammo), dict(self.potions))), self.ammo, self.potions)
+
+    def chance(self, foes, quick=False):
+        """More or less how often a party like this one beats such a group: a guess by number, kind and level. The rest is trial and error."""
+        foes = [tuple(f) for f in foes]
+        a, b, k = EVEN[any(R.ENEMIES[f[0]]['boss'] for f in foes)]
+        q = R.threat(foes) * (1.16 if quick else 1) / max(.1, sum(h.power() for h in self.party))
+        return 1 / (1 + (q / (a * self.level ** b)) ** k)
 
     def looks(self, foes, quick=False):
-        """How a group looks next to the party, 0 harmless ... 5 hopeless. Only a guess by number, kind and level: the rest is trial and error."""
-        boss = next(((k, l) for k, l in foes if R.ENEMIES[k]['boss']), None)
-        if boss:
-            d = boss[1] + (8 if R.ENEMIES[boss[0]].get('final') else 0) - self.level
-            return 5 if d >= 3 else 4 if d >= -3 else 3 if d >= -7 else 2
-        q = R.threat([tuple(f) for f in foes]) * (1.16 if quick else 1) / max(.1, sum(h.power() for h in self.party))
-        return sum(q >= a for a in (.8, 1.2, 1.55, 1.9, 2.35))
+        """How a group looks next to the party, 0 harmless ... 5 hopeless."""
+        p = self.chance(foes, quick)
+        return sum(p < a for a in (.95, .8, .55, .3, .08))
 
-    def reward(self, foes):
+    def reward(self, foes, foe=None, camp=0):
         """Loot and experience of a won fight; the stronger or the more numerous the enemies, the better. Everything goes to the bag."""
         self.count['won'] += 1
+        self.pending = None
         xp = int(sum(R.enemy_xp(k, l) for k, l in foes))
         self.owned()
-        L = R.group_loot([tuple(f) for f in foes], self.rng, [h.cls for h in self.party], R.spoils(foes))
+        L = R.group_loot([tuple(f) for f in foes], self.luck('spoils', *self.who(foe, camp)), self.kinds, R.spoils(foes))
         self.take(L)
         ups = []
         for h in self.party:
@@ -418,6 +491,8 @@ class Game:
     def clear(self, foe):
         """A fixed group has been beaten."""
         foe['on'] = False
+        if foe.get('woken'):                # the guardians of a chest: it can be tried now
+            self.place.chests[foe['c']]['calm'] = True
         self.place.index()
 
     def wipe(self):
@@ -430,42 +505,51 @@ class Game:
         for h in self.party:
             h.xp, h.hp, h.sp = 0, float(h.maxhp), float(h.maxsp)
         self.steps += 96
-        self.calm = 0
+        self.calm, self.pending = 0, None
         self.place.look(*self.pos)
         return lost
 
     # -- chests
     def picker(self, c):
         """Best hand for a lock, and the chance."""
-        h = max(self.alive, key=lambda q: R.lock_chance(q, c['lv']))
-        return h, R.lock_chance(h, c['lv'])
+        h = max(self.alive, key=lambda q: R.lock_chance(q, c))
+        return h, R.lock_chance(h, c)
 
     def unlock(self, c):
-        """Tries the lock. Returns (opened well, loot, damages)."""
+        """Tries the lock. Returns (opened well, loot, damages). Every chest has its own luck: only better hands change how it ends."""
         h, p = self.picker(c)
-        ok = self.rng.random() * 100 < p
+        at = self.where, c['i'], c['j']
+        ok = self.luck('lock', *at).random() * 100 < p
         self.owned()
         c['open'] = True
         self.count['chests'] += 1
-        L, hurt = R.chest_loot(c['lv'], c['luck'], self.rng, [q.cls for q in self.party]), []
+        rng = self.luck('chest', *at)
+        L, hurt = R.chest_loot(c['lv'], c['hard'], rng, self.kinds), []
         if c['big']:
             L['gold'] = int(L['gold'] * 2.2)
-            L['items'].append(R.make_item(c['lv'], self.rng.choices(['rare', 'epic', 'set', 'legendary'], [44, 30, 18, 8])[0], rng=self.rng, want=self.rng.choice(self.party).cls))
+            L['items'].append(R.make_item(c['lv'], rng.choices(['rare', 'epic', 'set', 'legendary'], [53, 34, 11, 2])[0], rng=rng, want=rng.choice(self.kinds)))
         if not ok:
             self.count['blown'] += 1
+            rng = self.luck('trap', *at)
             for q in self.alive:
-                n = min(int(q.hp) - 1, R.trap_damage(c['lv'], self.rng)) if q is not h else R.trap_damage(c['lv'], self.rng)
-                n = max(0, min(n, int(q.hp)))
+                n = R.trap_damage(c, rng.uniform(.75, 1.25))
                 q.hp = max(0.0, q.hp - n)
                 hurt.append((q, n))
-            if not self.alive:              # the blast never ends the adventure
-                h.hp = 1.0
-            L['gold'] //= 2
-            L['items'], L['potions'] = L['items'][1:] if len(L['items']) > 1 else [], {}
+            L.update(gold=L['gold'] // 2, items=[], potions={}, ammo={})
         if c.get('prize'):                  # nothing breaks these
             L['items'].insert(0, R.make_trophy(c['prize']))
         self.take(L)
         return ok, L, hurt, h
+
+    def keepers(self, c):
+        """Guardians of a lonely chest that is well above the level of the party: always the same ones, as strong as the chest. None if nobody comes."""
+        n = self.place.chests.index(c)
+        if c['lv'] <= self.level + R.KEEPERS or c.get('calm') or any(f['c'] == n for f in self.place.foes):
+            return None
+        r = self.map.reg[c['j']][c['i']] if self.map.outside else W.DUNGEONS[self.where]['r']
+        bands = (W.REGIONS[r] if self.map.outside else W.DUNGEONS[self.where])['bands']
+        g = W.build_group(bands, c['lv'], W.budget(c['lv'], .3 * c['hard'] + c['lv'] / 25), self.luck('keepers', self.where, c['i'], c['j']))
+        return dict(i=c['i'], j=c['j'], g=[list(e) for e in g], t=min(3, c['hard']), r=r, c=n, on=True, woken=True)
 
     def guard(self, c):
         """Living group that watches a chest."""
@@ -486,7 +570,7 @@ class Game:
             s = dict(t=t, items=[], spells=[])
             if p['k'] == 'arms':
                 for q in range(18):
-                    want = self.party[q % 4].cls if q < 10 else None
+                    want = self.kinds[q % 4] if q < 10 else None
                     s['items'].append(R.make_item(r.randint(lo, hi + 1), r.choices(['common', 'fine', 'rare', 'epic'], [34, 40, 21, 5])[0], slot='weapon' if q % 4 == 0 else None, rng=r, want=want))
                 a = [k for k, q in R.SETS.items() if q.get('shop') and q['lv'][0] <= hi and q['lv'][1] >= lo]
                 if a:                       # every smith works on one set, two pieces at a time
@@ -522,21 +606,23 @@ class Game:
 
     def camp(self):
         """Eight hours under the open sky. Returns a group if something finds the fire."""
+        night = self.luck('night', self.nights)     # the next one is already decided, wherever and whenever it is
+        self.nights += 1
         self.steps += 48
-        found = self.rng.random() < (.42 if self.where == 'world' else .55)
+        found = night.random() < R.NIGHT_RISK
         k = .25 if found else .6
         for h in self.party:
             if h.alive:
                 h.hp, h.sp = min(h.maxhp, h.hp + h.maxhp * k), min(h.maxsp, h.sp + h.maxsp * k)
         self.calm = 0
         if found:
-            return self.wanderers(.1)
+            return self.prowlers(night)
         self.steps += 48
         return None
 
     # -- saving
     def dump(self):
-        k = ('seed', 'bag', 'gold', 'steps', 'potions', 'ammo', 'runes', 'slain', 'visited', 'where', 'pos', 'back', 'shops', 'inn', 'calm', 'count', 'done')
+        k = ('seed', 'bag', 'gold', 'steps', 'potions', 'ammo', 'runes', 'slain', 'visited', 'where', 'pos', 'back', 'shops', 'inn', 'calm', 'risk', 'roads', 'nights', 'pending', 'gift', 'count', 'done')
         d = {q: getattr(self, q) for q in k}
         d.update(version=VERSION, party=[h.dump() for h in self.party], places=[p.dump() for p in self.places.values()])
         d['head'] = dict(time=time.time(), day=self.when(), gold=self.gold, place=W.DUNGEONS[self.where]['name'] if self.where != 'world' else W.REGIONS[self.region]['name'], runes=len(self.runes), party=[(h.cls, h.name, h.level) for h in self.party])
@@ -552,8 +638,10 @@ class Game:
     @classmethod
     def load(cls, slot):
         d = json.loads((SAVES / f'{slot}.json').read_text('utf-8'))
+        if d['version'] != VERSION:
+            raise ValueError('saved by another version of the game')
         g = cls([R.Hero.load(h) for h in d['party']])
-        for k in ('seed', 'bag', 'gold', 'steps', 'potions', 'ammo', 'runes', 'slain', 'visited', 'where', 'pos', 'back', 'shops', 'inn', 'calm', 'done'):
+        for k in ('seed', 'bag', 'gold', 'steps', 'potions', 'ammo', 'runes', 'slain', 'visited', 'where', 'pos', 'back', 'shops', 'inn', 'calm', 'done', 'gift', 'risk', 'roads', 'nights', 'pending'):
             setattr(g, k, d[k])
         g.count.update(d['count'])
         g.places = {p['name']: Place.load(p) for p in d['places']}
@@ -563,13 +651,15 @@ class Game:
 
 
 def slots():
-    """Saved games: list of (slot, head) from newest to oldest."""
+    """Saved games of this version: list of (slot, head) from newest to oldest."""
     out = []
     for f in SAVES.glob('*.json'):
         if f.stem == 'options':
             continue
         try:
-            out.append((f.stem, json.loads(f.read_text('utf-8'))['head']))
-        except (OSError, ValueError, KeyError):
+            d = json.loads(f.read_text('utf-8'))
+            if d['version'] == VERSION:
+                out.append((f.stem, d['head']))
+        except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(out, key=lambda a: -a[1]['time'])
