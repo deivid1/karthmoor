@@ -9,6 +9,9 @@ QUICK_ENEMY = 1.15          # x health and x attack: about 30% stronger overall
 DAZE = .55                  # chance that a blow costs the next turn, for each part of the whole health that it takes: half the health, one in four
 WAIT = .5                   # part of a turn that is put off by waiting
 MELEE_BACK = .85     # strength of a blow given from the back row
+LUCK, CURE = .12, .06         # how much luck moves a blow or a spell, and what a spell heals, up or down
+MISS, CRIT = .04, .04         # plain blows that miss, and those that do twice the damage
+TIP = .30, 4         # poison on an arrow or a blade: what it takes every turn, for each point of the blow, and for how many turns
 REACH = .6           # masters are big: this share of their blows can fall on anybody, not only on the front row
 
 
@@ -37,18 +40,33 @@ class Unit:
         self.raised = False         # a hero comes back from the dead only once in each fight
         self.time = 0.0
         self.big = False
+        self.mirror = 0.0           # share of the harmful spells that bounce to whoever casts them
 
     alive = property(lambda s: s.hp > 0)
 
-    def eff(self, stat):
-        v = getattr(self, stat)
+    def mood(self, stat, after=0):
+        """What the blessings and curses of the moment multiply an attribute by. after: that many turns later, when some have worn off."""
+        v = 1.0
         for k in (stat + '+', stat + '-'):
-            if k in self.fx:
+            if k in self.fx and self.fx[k][1] > after:
                 v *= 1 + self.fx[k][0] if k[-1] == '+' else 1 - self.fx[k][0]
         return v
 
-    def delay(self):
-        return 1000.0 / (20 + max(1, self.eff('ini')))
+    def eff(self, stat):
+        return getattr(self, stat) * self.mood(stat)
+
+    def delay(self, after=0):
+        """How long a turn takes. Who is 40% faster for a while has 40% more turns: it counts on the whole of the speed, not only on the initiative."""
+        return 1000.0 / ((20 + max(1, self.ini)) * self.mood('ini', after))
+
+    def ahead(self):
+        """The moments in which it will act, one after another, if nothing else happens: whoever is stunned loses a turn before, and whatever speeds it up or slows it down wears off."""
+        t, n, lost = self.time, 0, self.fx['stun'][1] if 'stun' in self.fx else 0
+        while True:
+            if n >= lost:
+                yield t
+            n += 1
+            t += self.delay(n)
 
 
 def hero_unit(h, row):
@@ -62,11 +80,13 @@ def hero_unit(h, row):
     return u
 
 
-def enemy_unit(key, lv, side=1, mult=1.0):
+def enemy_unit(key, lv, side=1, mult=1.0, own=None):
     e, s = R.ENEMIES[key], R.enemy_stats(key, lv)
-    u = Unit(e['name'], side, lv, e['art'], max(1, int(s['hp'] * mult)), s['atk'] * mult, s['dfn'], s['ini'], e['row'], e['ranged'], pow=s['atk'] * mult)
+    if own:                 # numbers of their own: not like the rest of their kind
+        s.update(own, hp=int(own['hp'] * R.HARD), atk=own['atk'] * R.HARD ** .55)
+    u = Unit(e['name'], side, lv, e['art'], max(1, int(R.tidy(s['hp'] * mult))), s['atk'] * mult, s['dfn'], s['ini'], e['row'], e['ranged'], pow=s['atk'] * mult)
     u.key, u.res, u.tags, u.moves, u.boss, u.big = key, e['res'], e['tags'], e['moves'], e['boss'], e.get('big', False)
-    u.reg = u.maxhp * e.get('regen', 0)
+    u.reg, u.mirror = u.maxhp * e.get('regen', 0), e.get('mirror', 0)
     return u
 
 
@@ -95,6 +115,7 @@ class Battle:
             u.time = u.delay() * self.rng.uniform(.35, 1.0) * (1 if not ambush else (.4 if (ambush > 0) == (u.side == 1) else 1.15))
         self.clock, self.foes, self.dead_foes, self.log = 0.0, foes, [], []
         self.boss = next((u for u in self.units if u.boss), None)
+        self.acting = None          # whose action is going on
 
     def dice(self, u):
         """The dice of one turn in a quick fight. They depend on nothing that happened before, so neither loading the game nor walking a little rolls them again."""
@@ -110,6 +131,10 @@ class Battle:
         a = self.side(s)
         f = [u for u in a if u.row == 0]
         return f if any(not u.summoner for u in f) else a
+
+    def behind(self, u):
+        """Strikes from the second row, with somebody in front who really holds the first one."""
+        return not u.ranged and u not in self.front(u.side)
 
     def reach(self, u):
         return self.side(1 - u.side) if u.ranged else self.front(1 - u.side)
@@ -127,8 +152,8 @@ class Battle:
         return any(u.alive for u in self.units if u.hero) and not self.side(1)
 
     def when(self, u):
-        """The moment in which u can act: whoever is stunned loses a turn before."""
-        return u.time + (u.fx['stun'][1] * u.delay() if 'stun' in u.fx else 0)
+        """The moment in which u can act."""
+        return next(u.ahead())
 
     def later(self, u):
         """The moment to which u can put off its turn: half a turn, or just after the next one if nobody acts before that, but never as far as its own next turn.
@@ -138,12 +163,12 @@ class Battle:
 
     def order(self, n=10):
         """Next n turns, for the bar at the top. Whoever is stunned moves to the right at once: only the turns in which somebody can act are here."""
-        t = [[self.when(u), i, u] for i, u in enumerate(self.units) if u.alive]
+        t = [[next(a), i, u, a] for i, u, a in [(i, u, u.ahead()) for i, u in enumerate(self.units) if u.alive]]
         out = []
         while t and len(out) < n:
             q = min(t, key=lambda a: (a[0], a[1]))
             out.append(q[2])
-            q[0] += q[2].delay()
+            q[0] = next(q[3])
         return out
 
     def fallen(self):
@@ -152,22 +177,68 @@ class Battle:
 
     # -- numbers
     def _hit(self, a, d, power, el='phys', crit=1.0, pierce=1.0):
-        D = d.eff('dfn') * pierce
-        n = power * power / (power + D) * self.rng.uniform(.88, 1.12) * d.res.get(el, 1) * crit
+        return self._sum(a, d, power, el, self.rng.uniform(1 - LUCK, 1 + LUCK), crit, pierce)
+
+    def _sum(self, a, d, power, el, luck, crit=1.0, pierce=1.0):
+        """What a blow or a spell takes, once it is known how lucky it is."""
+        n = power * power / (power + d.eff('dfn') * pierce) * luck * d.res.get(el, 1) * crit
         if d.hero and d.hero.cls == 'knight':
             n *= .9
-        if a.hero and a.hero.cls == 'paladin' and 'undead' in d.tags:
-            n *= 1.3
+        n *= self.wrath(a, d)
         return max(1 if d.res.get(el, 1) > 0 else 0, int(round(n)))
 
+    def crit(self, u, magic=False):
+        """Chance of doing twice the damage."""
+        c = u.wfx.get('crit', 0) / 100
+        return c / 2 if magic else CRIT + c + (.25 if u.hero and u.hero.cls == 'rogue' else 0)
+
+    def _burn(self, u, v, n):
+        """What a burning weapon adds to its blow."""
+        return int(n * u.wfx['fire'] / 100 * v.res.get('fire', 1)) if u.wfx.get('fire') else 0
+
+    def reckon(self, u, v, sid=None):
+        """The least and the most that a plain blow, or a spell, takes at once from somebody, unless it misses or does twice the damage."""
+        if not sid:
+            return [n + self._burn(u, v, n) for n in (self._sum(u, v, self.force(u), 'phys', 1 + k) for k in (-LUCK, LUCK))]
+        s = R.SPELLS[sid]
+        p = self.spell_power(u, sid) * s['m'] * (1 + u.wfx.get('spdmg', 0) / 100)
+        return [self._sum(u, v, p * (1 + k * s.get('var', 0)), s['el'], 1 + k * LUCK, 1.0, .85) for k in (-1, 1)]
+
+    def wrath(self, u, v):
+        """Holy wrath of the paladins."""
+        return 1.3 if u.hero and u.hero.cls == 'paladin' and 'undead' in v.tags else 1.0
+
+    def force(self, u):
+        """Attack that counts in a plain blow at this moment."""
+        p = u.eff('atk') * (1.3 if u.hero and u.hero.cls == 'barbarian' and u.hp < u.maxhp * .5 else 1)
+        return p * (MELEE_BACK if self.behind(u) else .4 if u.hero and u.ranged and not sum(self.ammo.values()) else 1)
+
+    def blow(self, u, v):
+        """More or less what a plain blow takes."""
+        p = self.force(u)
+        return p * p / (p + v.eff('dfn')) * v.res.get('phys', 1) * self.wrath(u, v) * (1 + u.wfx.get('fire', 0) / 100 * v.res.get('fire', 1))
+
+    def mend(self, u, s):
+        """More or less what a healing spell gives: at once, or every turn."""
+        return (s.get('flat', 0) + self.spell_power(u, s['id']) * s['m']) * (1 + u.wfx.get('heal', 0) / 100)
+
     def _damage(self, d, n, el, ev, crit=False, quiet=False):
+        """Returns the health that was really taken."""
+        was = d.hp
         n = min(n, int(d.hp) + (1 if d.hp % 1 else 0)) if not d.boss else n
         d.hp = max(0, d.hp - n)
         if d.hp < 1:
             d.hp = 0
         ev.append(dict(t='hit', u=d, n=n, el=el, crit=crit, hp=d.hp))
+        took = was - d.hp
         if d.hp <= 0:
             self._die(d, ev)
+        return took
+
+    def _thorns(self, u, v, took, ev):
+        """Part of a blow given from near comes back."""
+        if v.wfx.get('thorns') and not u.ranged and u.alive and took > 0:
+            self._damage(u, max(1, int(took * v.wfx['thorns'] / 100)), 'phys', ev)
 
     def _daze(self, v, n, ev, chance=0.0):
         """A blow can cost the next turn: the more of the whole health it takes, the more often. That is why it hardly ever happens to a master. chance: that of the move itself."""
@@ -183,7 +254,9 @@ class Battle:
         d.fx, d.charge, d.dazed, d.waited = {}, None, False, False      # whoever comes back begins again: nothing of what was going on stays
         if e and e.get('rebirth') and not d.reborn:
             d.reborn, d.hp = True, d.maxhp * e['rebirth']
+            was = d.delay()
             d.fx['atk+'], d.fx['ini+'] = [.22, 999], [.22, 999]
+            self._pace(d, was)
             ev.append(dict(t='rebirth', u=d, text=e.get('reborn', 'The last flame refuses to die!'), el='fire' if e.get('final') or d.summoner else 'dark'))
             return
         ev.append(dict(t='die', u=d))
@@ -199,21 +272,38 @@ class Battle:
             return
         n = int(round(min(n, u.maxhp - u.hp)))
         if n > 0:
-            u.hp += n
+            u.hp = min(u.maxhp, u.hp + n)
             ev.append(dict(t='heal', u=u, n=n, hp=u.hp))
+
+    def venom(self, u, v, s):
+        """What the poison of a spell takes from somebody every turn. Part of it comes from the power, as in any other spell, and part only from the level, so it is of use to those who know little magic."""
+        P, own = self.spell_power(u, s['id']) * (1 + u.wfx.get('spdmg', 0) / 100), s['poison'][2] * R.S(u.level) * R.spell_mult(s['id'], *self.skill(u, s['id']))
+        return max(1, (P * P / (P + v.eff('dfn') * .6) * s['poison'][0] + own) * v.res.get('poison', 1))
+
+    def mixed(self, u, val, turns):
+        """Strength and turns of a poison once it joins the one that somebody already has."""
+        old = u.fx.get('poison')
+        return (max(old[0], val) + .5 * min(old[0], val), max(old[1], turns)) if old else (val, turns)
 
     def _effect(self, u, name, val, turns, ev, label=None):
         if not u.alive:
             return
         old = u.fx.get(name)
-        if name == 'poison' and old:
-            val, turns = max(old[0], val) + .5 * min(old[0], val), max(old[1], turns)
+        if name == 'poison':
+            val, turns = self.mixed(u, val, turns)
         elif old and old[1] < 900:
             val, turns = max(old[0], val), max(old[1], turns)
         elif old:
             return
-        u.fx[name] = [val, turns]
+        was = u.delay()
+        u.fx[name] = [val, turns + (u is self.acting)]      # the turn in which somebody does this to itself does not count
+        self._pace(u, was)
         ev.append(dict(t='fx', u=u, fx=name, text=label or ''))
+
+    def _pace(self, u, was):
+        """Whoever becomes faster or slower notices it at once: the turn that it is waiting for comes sooner or later too, not only those after it. was: what each turn took until now."""
+        if u is not self.acting and u.time > self.clock:
+            u.time = self.clock + (u.time - self.clock) * u.delay() / was
 
     # -- the turn
     def start_turn(self):
@@ -262,7 +352,7 @@ class Battle:
         if k == 'wait':                             # nothing ends: the same turn, a little later
             u.time, u.waited = self.later(u), True
             return [dict(t='wait', u=u)]
-        u.dazed = False
+        u.dazed, self.acting = False, u
         if k == 'attack':
             self._attack(u, action[1], ev, action[2] if len(action) > 2 else None)
             if u.key and u.alive and self.rng.random() < R.ENEMIES[u.key].get('twice', 0):     # some creatures strike again at once, the same enemy or another
@@ -275,6 +365,7 @@ class Battle:
             self._item(u, action[1], action[2], ev)
         elif k == 'move':
             self._move(u, action[1], action[2], ev)
+        self.acting = None
         if u.alive:
             self._end(u)
         self._calls(ev)
@@ -289,28 +380,26 @@ class Battle:
                 self.ammo[ammo] -= 1
             else:
                 mult *= .4
-        elif not u.ranged and u.row == 1 and any(q.row == 0 for q in self.side(u.side)):
+        elif self.behind(u):
             mult *= MELEE_BACK
         ev.append(dict(t='attack', u=u, v=v, shot=bool(u.ranged and (ammo or not u.hero)), ammo=ammo))
         rng = self.rng
-        if rng.random() < .04:
+        if rng.random() < MISS:
             ev.append(dict(t='miss', u=v))
             return
-        crit = rng.random() < .04 + u.wfx.get('crit', 0) / 100 + (.25 if u.hero and u.hero.cls == 'rogue' else 0)
+        crit = rng.random() < self.crit(u)
         p = u.eff('atk') * mult * (1.3 if u.hero and u.hero.cls == 'barbarian' and u.hp < u.maxhp * .5 else 1)
         n = self._hit(u, v, p, 'phys', 2.0 if crit else 1.0)
-        if u.wfx.get('fire') and v.res.get('fire', 1) > 0:
-            n += int(n * u.wfx['fire'] / 100 * v.res.get('fire', 1))
-        self._damage(v, n, 'phys', ev, crit)
+        n += self._burn(u, v, n)
+        took = self._damage(v, n, 'phys', ev, crit)
         if u.wfx.get('leech'):
-            self._heal(u, n * u.wfx['leech'] / 100, ev)
-        if v.wfx.get('thorns') and not u.ranged and u.alive:
-            self._damage(u, max(1, int(n * v.wfx['thorns'] / 100)), 'phys', ev)
+            self._heal(u, took * u.wfx['leech'] / 100, ev)
+        self._thorns(u, v, took, ev)
         if v.alive:
             pr = v.res.get('poison', 1)
-            if (ammo == 'poison' or u.wfx.get('venom') and rng.random() < .5) and pr > 0:
-                self._effect(v, 'poison', max(1, n * .30 * pr), 4, ev, 'Poisoned')
-            if u.wfx.get('ice') and rng.random() < .45 and not v.boss:
+            if (ammo == 'poison' or u.wfx.get('venom') and rng.random() < R.ON_HIT['venom']) and pr > 0:
+                self._effect(v, 'poison', max(1, n * TIP[0] * pr), TIP[1], ev, 'Poisoned')
+            if u.wfx.get('ice') and rng.random() < R.ON_HIT['ice'] and not v.boss:
                 self._effect(v, 'ini-', .22, 2, ev, 'Slowed')
             self._daze(v, n, ev)
         if bow and ammo and not extra and u.hero.cls == 'ranger' and rng.random() < .25:
@@ -320,10 +409,11 @@ class Battle:
 
     # -- magic
     def spell_power(self, u, sid):
-        s = R.SPELLS[sid]
-        r = u.hero.spells.get(sid, 1) if u.hero else 1
-        aff = 1.2 if u.hero and R.CLASSES[u.hero.cls]['school'] == s['school'] else 1.0
-        return u.eff('pow') * R.rank_mult(r) * aff
+        return u.eff('pow') * R.spell_mult(sid, *self.skill(u, sid))
+
+    def skill(self, u, sid):
+        """Rank of the spell and class of whoever casts it."""
+        return (u.hero.spells.get(sid, 1), u.hero.cls) if u.hero else (1, None)
 
     def cost(self, u, sid):
         return int(round(R.SPELLS[sid]['cost'] * (1 - min(50, u.wfx.get('spcost', 0)) / 100)))      # the same at every rank
@@ -342,24 +432,29 @@ class Battle:
 
     def _strike(self, u, v, s, P, ev, mult=1.0):
         el = s['el']
+        if not u.alive:                             # one of its bolts came back and was the last
+            return
+        if v.mirror and v.side != u.side and self.rng.random() < v.mirror:
+            ev.append(dict(t='mirror', u=v, to=u, el=el))
+            v = u
         p = P * s['m'] * mult * (1 + u.wfx.get('spdmg', 0) / 100)
         if s.get('var'):
             p *= self.rng.uniform(1 - s['var'], 1 + s['var'])
-        crit = u.wfx.get('crit', 0) and self.rng.random() < u.wfx['crit'] / 200
-        n = self._hit(u, v, p, el, 2.0 if crit else 1.0, .85)
+        c = self.crit(u, True)
+        crit = c and self.rng.random() < c
+        n, took = self._hit(u, v, p, el, 2.0 if crit else 1.0, .85), 0
         if n > 0:
-            self._damage(v, n, el, ev, bool(crit))
+            took = self._damage(v, n, el, ev, bool(crit))
         else:
             ev.append(dict(t='immune', u=v))
-        if s.get('drain') and n:
-            self._heal(u, n * s['drain'], ev)
+        if s.get('drain') and took and v is not u:
+            self._heal(u, took * s['drain'], ev)
         if v.alive:
             if s.get('poison') and v.res.get('poison', 1) > 0:
-                q = P * 1.0
-                self._effect(v, 'poison', max(1, q * q / (q + v.eff('dfn') * .6) * s['poison'][0] * v.res.get('poison', 1)), s['poison'][1], ev, 'Poisoned')
+                self._effect(v, 'poison', self.venom(u, v, s), s['poison'][1], ev, 'Poisoned')
             if s.get('slow'):
                 self._effect(v, 'ini-', s['slow'][0] * (.5 if v.boss else 1), s['slow'][1], ev, 'Slowed')
-            if s['kind'] in ('dmg', 'chain'):       # neither poison, nor what is returned by thorns, nor what falls on everybody at once
+            if s['kind'] in ('dmg', 'chain') and v is not u:        # neither poison, nor what is returned by thorns, nor what falls on everybody at once
                 self._daze(v, n, ev)
 
     def _spell(self, u, sid, v, ev):
@@ -368,7 +463,6 @@ class Battle:
         k, mine, foes = s['kind'], self.lots(self.side(u.side)), self.lots(self.side(1 - u.side))
         area = foes if k in ('all', 'chain', 'curseall') else mine if k in ('healall', 'buffall', 'regenall', 'cleanse') else [v] if v else []
         ev.append(dict(t='cast', u=u, spell=sid, vs=list(area), el=s.get('el')))
-        hb = 1 + u.wfx.get('heal', 0) / 100
         if k == 'dmg':
             self._strike(u, v, s, P, ev)
         elif k == 'all':
@@ -381,22 +475,20 @@ class Battle:
                     self._strike(u, self.rng.choice(a), s, P, ev)
         elif k in ('heal', 'healall'):
             for q in ([v] if k == 'heal' else mine):
-                self._heal(q, (s.get('flat', 0) + P * s['m']) * hb * self.rng.uniform(.94, 1.06), ev)
+                self._heal(q, self.mend(u, s) * self.rng.uniform(1 - CURE, 1 + CURE), ev)
                 if s.get('cleanse'):
                     self._cleanse(q, ev)
         elif k in ('regen', 'regenall'):
             for q in ([v] if k == 'regen' else mine):
-                self._effect(q, 'regen', P * s['m'] * hb, s['turns'], ev, 'Regenerating')
+                self._effect(q, 'regen', max(1, self.mend(u, s)), s['turns'], ev, 'Regenerating')
         elif k in ('buff', 'buffall'):
-            r = u.hero.spells.get(sid, 1) if u.hero else 1
             for q in ([v] if k == 'buff' else mine):
-                self._effect(q, s['stat'] + '+', s['v'] * (1 + .08 * (r - 1)), s['turns'], ev, dict(atk='Attack up', dfn='Defense up', ini='Faster')[s['stat']])
+                self._effect(q, s['stat'] + '+', R.spell_effect(sid, *self.skill(u, sid)), s['turns'], ev, dict(atk='Attack up', dfn='Defense up', ini='Faster')[s['stat']])
         elif k == 'curseall':
-            r = u.hero.spells.get(sid, 1) if u.hero else 1
             for q in foes:
-                self._effect(q, s['stat'] + '-', s['v'] * (1 + .08 * (r - 1)) * (.6 if q.boss else 1), s['turns'], ev, dict(atk='Attack down', dfn='Defense down', ini='Slower')[s['stat']])
+                self._effect(q, s['stat'] + '-', R.spell_effect(sid, *self.skill(u, sid)) * (R.CURSE_BOSS if q.boss else 1), s['turns'], ev, dict(atk='Attack down', dfn='Defense down', ini='Slower')[s['stat']])
         elif k == 'hold':
-            if v.boss or v.dazed or self.rng.random() > s['chance']:
+            if v.boss or v.dazed or self.rng.random() > R.spell_effect(sid, *self.skill(u, sid)):
                 ev.append(dict(t='resist', u=v))
             else:
                 self._stun(v, s['turns'], ev, 'Held')
@@ -404,14 +496,15 @@ class Battle:
             for q in mine:
                 self._cleanse(q, ev)
         elif k == 'revive':
-            self._revive(v, s['v'] * (1 + .12 * (u.hero.spells.get(sid, 1) - 1)), ev)
+            self._revive(v, R.spell_effect(sid, *self.skill(u, sid)), ev)
         elif k == 'summon':
             self._summon(u, s['what'], P, ev)
 
     def _cleanse(self, u, ev):
-        bad = [k for k in u.fx if k in ('poison', 'stun') or k.endswith('-')]
+        bad, was = [k for k in u.fx if k in ('poison', 'stun') or k.endswith('-')], u.delay()
         for k in bad:
             del u.fx[k]
+        self._pace(u, was)
         if bad:
             ev.append(dict(t='fx', u=u, fx='cleanse', text='Cleansed'))
 
@@ -457,7 +550,7 @@ class Battle:
         if k == 'buff':
             self._effect(v, p['stat'] + '+', p['v'], p['turns'], ev, dict(atk='Attack up', dfn='Defense up', ini='Faster')[p['stat']])
             if p['stat'] == 'atk':
-                v.fx['pow+'] = [p['v'], p['turns']]
+                v.fx['pow+'] = [p['v'], p['turns'] + (v is self.acting)]
         if k == 'revive':
             self._revive(v, p['v'], ev)
 
@@ -480,10 +573,11 @@ class Battle:
                 if not q.alive:
                     continue
                 n = self._hit(u, q, u.eff('atk') * m['m'], el, 1.0, 1.0 if el == 'phys' else .9)
-                if n:
-                    self._damage(q, n, el, ev)
+                took = self._damage(q, n, el, ev) if n else 0
                 if m.get('drain'):
-                    self._heal(u, n * m['drain'] * (.5 if u.boss else 1), ev)
+                    self._heal(u, took * m['drain'] * (.5 if u.boss else 1), ev)
+                if k != 'all':
+                    self._thorns(u, q, took, ev)
                 if q.alive:
                     if m.get('poison') and q.res.get('poison', 1) > 0:
                         p = u.eff('atk')
@@ -511,11 +605,11 @@ class Battle:
                 step = 2 if u.hp < u.maxhp * .33 else step
                 if step > u.called:
                     u.called = step
-                    what, n = R.ENEMIES[u.key]['call']
+                    what, n, *own = R.ENEMIES[u.key]['call']    # who comes, how many each time and, when they are not like the rest of their kind, their numbers
                     for _i in range(n):
                         if len(self.side(1)) >= 5:
                             break
-                        q = enemy_unit(what, max(1, u.level - 2), 1)
+                        q = enemy_unit(what, max(1, u.level - 2), 1, own=own[0] if own else None)
                         q.time, q.tag = self.clock + q.delay() * self.rng.uniform(.6, 1.1), len([x for x in self.units if x.key == what]) + 1
                         q.who = f'foe {what} {q.tag}'
                         self.units.append(q)
@@ -610,7 +704,7 @@ class Battle:
                     return ('spell', k, None)
         drink = next((k for k in ('heal4', 'heal3', 'heal2', 'heal1') if k in self.potions), 'elixir' if 'elixir' in self.potions else None) if potions and not low.summoner else None
         gulp = R.POTIONS[drink]['v'] or low.maxhp if drink else 0
-        cure = (R.SPELLS['heal']['flat'] + P('heal') * R.SPELLS['heal']['m']) * (1 + u.wfx.get('heal', 0) / 100) if 'heal' in can else 0
+        cure = self.mend(u, R.SPELLS['heal']) if 'heal' in can else 0
         if weak(low) < .48 and low.hp < low.maxhp * .8 and cure > max(low.maxhp * .2, gulp * .7):
             return ('spell', 'heal', low)
         if weak(low) < .34 and low.hp < low.maxhp * .75 and max(gulp, cure) > low.maxhp * .1:
@@ -640,8 +734,7 @@ class Battle:
         best, act = 0, None
         reach = self.reach(u)
         for v in reach:
-            p = u.eff('atk') * (MELEE_BACK if not u.ranged and u.row == 1 and any(q.row == 0 for q in mine) else 1) * (.4 if u.ranged and not sum(self.ammo.values()) else 1)
-            n = p * p / (p + v.eff('dfn')) * v.res.get('phys', 1)
+            n = self.blow(u, v)
             s = self._value(n, v)
             if s > best:
                 am = 'poison' if self.ammo.get('poison', 0) > 0 and v.res.get('poison', 1) > 0 and v.hp > n * 2 and 'poison' not in v.fx else 'arrow'
@@ -654,9 +747,9 @@ class Battle:
             tot, tv, bv = 0, None, 0
             for v in foes:
                 p = P(k) * s['m'] * (1 + u.wfx.get('spdmg', 0) / 100)
-                n = p * p / (p + v.eff('dfn') * .85) * v.res.get(s['el'], 1)
+                n = p * p / (p + v.eff('dfn') * .85) * v.res.get(s['el'], 1) * self.wrath(u, v)
                 if s.get('poison') and v.res.get('poison', 1) > 0 and 'poison' not in v.fx:
-                    n += P(k) * .5 * s['poison'][0] * min(3, s['poison'][1])
+                    n += self.venom(u, v, s) * .7 * min(3, s['poison'][1])        # it is slow: many fall before it ends
                 q = self._value(n, v)
                 tot += q
                 if q > bv:

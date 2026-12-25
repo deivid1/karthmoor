@@ -351,7 +351,7 @@ def art_level(it):
 
 def item_icon(it):
     k, s = it['kind'], it['slot']
-    n = {'helm': 'helm' + (k or 'heavy'), 'gloves': 'glove' + (k or 'light'), 'boots': 'boot' + (k or 'light'), 'armor': dict(cloth='robe', light='jerkin', heavy='plate').get(k, 'plate'), 'weapon': k}.get(s, s)
+    n = {'helm': 'helm' + (k or 'heavy'), 'gloves': 'glove' + (k or 'light'), 'boots': 'boot' + (k or 'light'), 'armor': dict(cloth='robe', light='jerkin', heavy='plate', scale='scale').get(k, 'plate'), 'weapon': k}.get(s, s)
     return f'i/{n}{art_level(it)}'
 
 
@@ -546,7 +546,7 @@ class App:
         os.environ.setdefault('SDL_RENDER_SCALE_QUALITY', 'linear')
         os.environ.setdefault('SDL_HINT_RENDER_SCALE_QUALITY', '1')
         self.test = test
-        self.options = dict(music=.6, sound=.8, full=True, speed=1, cheat=False)
+        self.options = dict(music=.3, sound=.9, full=True, speed=1, cheat=False)
         SAVES.mkdir(exist_ok=True)
         try:
             self.options.update(json.loads((SAVES / 'options.json').read_text('utf-8')))

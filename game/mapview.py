@@ -468,7 +468,7 @@ class MapScreen(Screen):
             return
         if fresh and len(self.path) > 2:
             self.halt()
-            self.msg = 'You see ' + describe(fresh[0]['g']).lower() + ' ahead.'
+            self.msg = 'You see ' + describe(fresh[0]['g'], True) + ' ahead.'
 
     def greet(self):
         """Name of the land when it is entered."""
@@ -630,17 +630,18 @@ class MapScreen(Screen):
             return None
         f, c = p.foe_at.get(t), p.chest_at.get(t)
         if f:
-            return foe_lines(g, f['g'], TIER_NAME[f['t']])
+            return foe_lines(g, f['g'], group_name(f))
         if c:
             if c['open']:
                 return [('An empty chest', 22, 't', INK)]
             q = g.guard(c)
             out = [('Treasure hoard' if c['big'] else 'Chest', 25, 'b', INK)]
             if q:
-                return out + [('Guarded by ' + describe(q['g']).lower() + '.', 21, 't', RED)]
+                return out + [('Guarded by ' + describe(q['g'], True) + '.', 21, 't', RED)]
             h, n = g.picker(c)
             out.append((f'{h.name} has a {n}% chance to open it.', 21, 't', INK))
-            return out + [('Well above your level: its guardians will wake up.', 21, 't', RED)] if g.keepers(c) else out
+            q = g.keepers(c)
+            return out + [(f'Well above your level: its {"guardian" if len(q["g"]) == 1 else "guardians"} will wake up.', 21, 't', RED)] if q else out
         n = m.doors.get(t)
         if n is not None:
             q = m.pois[n]
@@ -755,7 +756,8 @@ def hero_card(s, r, h, n, out=True, lit=False, now=None):
 
 # ------------------------------------------------------------------------------------------------ words about places and enemies
 TIER_NAME = ['Stragglers', 'A band', 'A strong band', 'Guardians', 'Master of this place']
-PLURAL = {'Wolf': 'Wolves', 'Dire Wolf': 'Dire Wolves', 'Winter Wolf': 'Winter Wolves', 'Mummy': 'Mummies', 'Drowned Dead': 'Drowned Dead', 'Frozen Dead': 'Frozen Dead', 'Witch': 'Witches', 'Mire Witch': 'Mire Witches', 'Fallen Legionary': 'Fallen Legionaries', 'Dragonman': 'Dragonmen', 'Dragonman Lancer': 'Dragonman Lancers'}
+TIER_ONE = ['A straggler', 'A lone enemy', 'A strong enemy', 'A guardian', 'Master of this place']
+PLURAL = {'Frost Witch': 'Frost Witches', 'Phoenix': 'Phoenixes', 'Wolf': 'Wolves', 'Dire Wolf': 'Dire Wolves', 'Winter Wolf': 'Winter Wolves', 'Mummy': 'Mummies', 'Drowned Dead': 'Drowned Dead', 'Frozen Dead': 'Frozen Dead', 'Witch': 'Witches', 'Mire Witch': 'Mire Witches', 'Fallen Legionary': 'Fallen Legionaries', 'Dragonman': 'Dragonmen', 'Dragonman Lancer': 'Dragonman Lancers'}
 ODDS_COLOR = [(70, 120, 60), (70, 120, 60), (120, 100, 30), (186, 96, 20), (176, 40, 24), (110, 20, 60)]
 
 
@@ -769,8 +771,16 @@ def count_foes(g):
     return [(m, n[m]) for m in order]
 
 
-def describe(g):
-    a = [(m if R.ENEMIES[g[0][0]]['boss'] else ('An ' if m[0] in 'AEIOU' else 'A ') + m) if n == 1 else f'{n} {PLURAL.get(m, m + "s")}' for m, n in count_foes(g)]
+def group_name(f):
+    return (TIER_ONE if len(f['g']) == 1 else TIER_NAME)[f['t']]
+
+
+def describe(g, within=False):
+    """Who they are, in words. within: in the middle of a sentence, where only those with a name of their own keep their capitals."""
+    a, own = [], {R.ENEMIES[k]['name'] for k, _l in g if R.ENEMIES[k]['boss']}
+    for m, n in count_foes(g):
+        t = m if m in own else ('An ' if m[0] in 'AEIOU' else 'A ') + m if n == 1 else f'{n} {PLURAL.get(m, m + "s")}'
+        a.append(t if not within else t.lower() if m not in own else 'the' + t[3:] if t.startswith('The ') else t)
     return a[0] if len(a) == 1 else ', '.join(a[:-1]) + ' and ' + a[-1]
 
 
@@ -781,7 +791,7 @@ def foe_lines(g, foes, title):
     for m, n in count_foes(foes):
         ls = sorted({l for k, l in foes if R.ENEMIES[k]['name'] == m})
         a.append((f'{n} {m if n == 1 else PLURAL.get(m, m + "s")}, level {ls[0] if len(ls) == 1 else str(ls[0]) + "-" + str(ls[-1])}', 21, 't', INK))
-    return a + [None, ('They look ' + ODDS[d], 24, 'b', ODDS_COLOR[d])]
+    return a + [None, (f'{"It looks" if len(foes) == 1 else "They look"} {ODDS[d]}', 24, 'b', ODDS_COLOR[d])]
 
 
 ODDS = ['harmless', 'weak', 'a fair match', 'dangerous', 'deadly', 'hopeless']

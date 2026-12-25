@@ -45,7 +45,32 @@ class Fig:
 
 def fx_words(fx):
     """What is going on with a fighter: list of (icon, text)."""
-    return [('i/' + FXI[k], FXT[k] + (f' ({int(v[0])} each turn)' if k in ('poison', 'regen') else f' {int(v[0] * 100)}%' if k[-1] in '+-' else '') + (f', {v[1]} turns' if v[1] < 90 else '')) for k, v in fx.items() if k in FXT]
+    out = []
+    for k, v in fx.items():
+        if k in FXT:
+            t = FXT[k] + (' and spell power' if k in ('atk+', 'atk-') and 'pow' + k[-1] in fx else '')
+            t += f' ({some(v[0])} each turn)' if k in ('poison', 'regen') else f' {v[0]:.0%}' if k[-1] in '+-' else ''
+            out.append(('i/' + FXI[k], t + (f', {v[1]} {"turn" if v[1] == 1 else "turns"}' if v[1] < 90 else '')))
+    return out
+
+
+def some(n):
+    """An amount in whole numbers. Whatever does something never does less than 1."""
+    return max(1, round(n)) if n > 0 else 0
+
+
+NUMBER = ('None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight')
+
+
+def span(a, z):
+    """'30 to 38', from the least to the most; only one number when luck makes no difference."""
+    a, z = some(a), some(z)
+    return f'{a} to {z}' if a != z else str(a)
+
+
+def cure(n):
+    """The same for what a spell heals."""
+    return span(n * (1 - B.CURE), n * (1 + B.CURE))
 
 
 class HeroSheet(PartyScreen):
@@ -107,6 +132,8 @@ class BattleScreen(Screen):
         self.arrows = {}
         self.last = {}
         self.pointed = None
+        self.gear = Button((694, 32, 132, 54), 'Menu', self.options, 'u/ic_gear', 'brown', pygame.K_m, size=23)     # the same one as on the map, always at hand
+        self.buttons = [self.gear]
         self.place_all()
         self.film = self.script()
         self.over_ = False
@@ -230,7 +257,7 @@ class BattleScreen(Screen):
                     yield .05
                 else:
                     act = yield from self.ask(u)
-                self.mode, self.menu, self.want, self.buttons, self.hot = 'wait', None, None, [], None
+                self.mode, self.menu, self.want, self.buttons, self.hot = 'wait', None, None, [self.gear], None
                 ev = b.act(u, act)
             else:
                 yield .22
@@ -323,8 +350,15 @@ class BattleScreen(Screen):
         self.number('Immune', e['u'], (226, 236, 250), 36, (50, 60, 90))
         yield .08 if same else .25
 
+    def on_mirror(self, e, same):
+        """The spell comes back to whoever cast it."""
+        self.number('Mirrored!', e['u'], (214, 232, 255), 42, (50, 60, 110))
+        self.ring(*self.mid(e['u'], .5), (150, 190, 255), .5)
+        yield .12
+        yield from self.missile(e['u'], e['to'], e['el'])
+
     def on_resist(self, e, same):
-        self.number('Resists', e['u'], (226, 236, 250), 36, (50, 60, 90))
+        self.number('Immune' if e['u'].boss else 'Resists', e['u'], (226, 236, 250), 36, (50, 60, 90))
         yield .3
 
     def on_heal(self, e, same):
@@ -347,7 +381,7 @@ class BattleScreen(Screen):
         f, x = self.figs[e['u']], self.mid(e['u'], .5)
         self.sync_fx(e['u'])
         k = e['fx']
-        if k == 'stun':                     # the bar at the top changes at that very moment
+        if k in ('stun', 'ini+', 'ini-', 'cleanse'):       # the bar at the top changes at that very moment
             self.order = self.order[:1] + self.b.order(8)
         c = EL['poison'] if k == 'poison' else EL['nature'] if k in ('regen', 'cleanse') else EL['holy'] if k.endswith('+') else EL['dark']
         if e['text']:
@@ -736,10 +770,9 @@ class BattleScreen(Screen):
     # -- commands of the player
     def command(self, u):
         self.mode, self.menu, self.want = 'command', None, None
-        lit = self.mode
         a = [('Attack', 'u/ic_sword' if not u.ranged else 'u/ic_bow', self.attack, (pygame.K_a,), True), ('Spell', 'u/ic_flame', self.spells, (pygame.K_s,), bool(u.hero.spells)), ('Item', 'u/ic_bag', self.items, (pygame.K_i,), bool(self.b.potions)),
              ('Wait', 'u/ic_glass', self.wait, (pygame.K_w,), self.b.later(u) is not None)]
-        self.buttons = [Button((884 + n * 91, 786, 83, 64), '', f, i, 'gold' if n == 0 else 'brown', k, on, under=l, sound='click') for n, (l, i, f, k, on) in enumerate(a)]
+        self.buttons = [self.gear] + [Button((884 + n * 91, 786, 83, 64), '', f, i, 'gold' if n == 0 else 'brown', k, on, under=l, sound='click') for n, (l, i, f, k, on) in enumerate(a)]
         if u.ranged and self.b.ammo.get('poison', 0) > 0:
             kind = self.arrow(u)
             for n, (k, i) in enumerate((('arrow', 'i/arrow'), ('poison', 'i/poison'))):
@@ -792,13 +825,40 @@ class BattleScreen(Screen):
 
     def spell_text(self, u, k):
         s = R.SPELLS[k]
-        P = self.b.spell_power(u, k)
-        t = s['text']
+        t = R.spell_text(k, *self.b.skill(u, k))
         if s['kind'] in ('heal', 'healall'):
-            t += f' About {int(s.get("flat", 0) + P * s["m"])} points.'
+            t += f' {cure(self.b.mend(u, s))} health.'
+        elif s['kind'] in ('regen', 'regenall'):
+            t += f' {some(self.b.mend(u, s))} health each turn.'
         elif s['kind'] == 'summon':
-            t += f' It would be level {R.summon_stats(s["what"], P)["lv"]}.'
+            t += f' It would be level {R.summon_stats(s["what"], self.b.spell_power(u, k))["lv"]}.'
+        elif s['kind'] in ('all', 'chain'):     # nobody is pointed at with these, so it is said here
+            foes = self.b.side(1)
+            hurt = [v for v in foes if v.res.get(s['el'], 1) > 0]
+            n, safe = [x for v in hurt for x in self.b.reckon(u, v, k)], len(foes) - len(hurt)
+            q = [self.b.venom(u, v, s) for v in hurt] if s.get('poison') else []
+            t += f' {span(min(n), max(n))} damage ' + ('each bolt' if s['kind'] == 'chain' else 'to each') + (f', then {span(min(q), max(q))} each turn' if q else '') + '.' if n else ''
+            t += f' {"All" if not n else NUMBER[safe] if safe < len(NUMBER) else safe} {"is" if safe == 1 and n else "are"} immune.' if safe else ''
         return t
+
+    def favour(self, u, v, k):
+        """What a spell would do for an ally."""
+        s = R.SPELLS[k]
+        n = R.spell_effect(k, *self.b.skill(u, k)) if 'v' in s else self.b.mend(u, s)
+        q, t = v.fx.get('regen' if s['kind'] == 'regen' else s.get('stat', '') + '+', (0, 0)), s.get('turns', 0)
+        n, t = max(n, q[0]), max(t, q[1])
+        if s['kind'] == 'heal':
+            return f'{s["name"]}: {cure(n)} health'
+        if s['kind'] == 'regen':
+            return f'{s["name"]}: +{some(n)} health each turn, {t} turns'
+        if s['kind'] == 'buff':
+            return f'{s["name"]}: ' + (f'acts {n:.0%} more often' if s['stat'] == 'ini' else f'+{n:.0%} {R.STAT_NAME[s["stat"]].lower()}') + f', {t} turns'
+        return f'{s["name"]}: comes back with {max(1, int(v.maxhp * n))} health'
+
+    def poison_line(self, v, vals, turns, start='Poison'):
+        """What a poison would do to somebody, together with the one that is already there."""
+        a = [self.b.mixed(v, n, turns) for n in vals]
+        return f'{start}: {span(a[0][0], a[-1][0])} each turn, {a[0][1]} turns', 21, 'b', ui.DGREEN
 
     def open_menu(self, kind, title, rows):
         self.mode, self.want = 'menu', None
@@ -898,8 +958,11 @@ class BattleScreen(Screen):
             self.app.play('click')
             self.command(self.active)
         else:
-            from pages import MenuScreen
-            self.app.push(MenuScreen(self.app, True))
+            self.options()
+
+    def options(self):
+        from pages import MenuScreen
+        self.app.push(MenuScreen(self.app, True))
 
     def handle(self, e):
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 3 and self.mode in ('command', 'wait'):      # while choosing something, that button goes back
@@ -907,6 +970,10 @@ class BattleScreen(Screen):
             if u and u.hero:
                 self.look(u)
                 return
+        if self.menu and (e.type == pygame.MOUSEMOTION or e.type == pygame.MOUSEBUTTONDOWN and e.button == 1) and self.menu['r'].collidepoint(e.pos):
+            self.hot = None                     # an open list is over the buttons: those under it feel nothing
+            (self.move if e.type == pygame.MOUSEMOTION else self.click)(e.pos)
+            return
         super().handle(e)
 
     def look(self, u):
@@ -964,8 +1031,10 @@ class BattleScreen(Screen):
         if ox or oy:
             pygame.draw.rect(s, (30, 20, 18), (0, 0, ui.W, ui.H), max(1, abs(ox), abs(oy)))
         want = self.want[2] if self.mode == 'target' else ()
+        s.set_clip((0, 0, ui.W, PANEL.y + 40))          # the boots of the front row do not show under the panel
         for u, f in sorted(self.figs.items(), key=lambda a: a[1].y):
             self.figure(s, u, f, ox, oy, u in want)
+        s.set_clip(None)
         self.effects(s, ox, oy)
         for u, f in self.figs.items():
             if u.alive and u.side == 1 and not u.boss or u.summoner and u.alive:
@@ -987,6 +1056,7 @@ class BattleScreen(Screen):
                 w.set_alpha(a)
             s.blit(w, (n[1] - w.get_width() / 2, n[2] - 62 * (1 - (1 - min(1, n[3] / .9)) ** 2) - w.get_height() / 2))
         self.bars(s)
+        self.gear.draw(s, self.hot is self.gear)
         self.panel(s)
         if self.title:
             t, a = self.title
@@ -1140,6 +1210,13 @@ class BattleScreen(Screen):
                 ui.frame(s, 'red4' if u.side == 1 else 'blue4', (x, 25, 60, 68))
             if u.side == 1 and not u.boss and sum(1 for q in self.b.units if q.side == 1 and q.name == u.name) > 1:
                 text(s, u.tag, x + 57, 92, 18, 'n', (255, 246, 220), 'rb', out=(60, 24, 18, 2))
+        if self.hover and self.app.top is self:         # an arrow under every turn of whoever is under the pointer
+            y = 94 + round(2 * math.sin(self.t * 5))
+            for n, u in enumerate(a):
+                if u is self.hover:
+                    x = 57 + n * 72
+                    pygame.draw.polygon(s, (74, 30, 16), [(x, y - 5), (x - 21, y + 21), (x + 21, y + 21)])
+                    pygame.draw.polygon(s, (255, 222, 84), [(x, y + 2), (x - 14, y + 17), (x + 14, y + 17)])
         u = self.b.boss
         if u:
             f = self.figs[u]
@@ -1164,7 +1241,8 @@ class BattleScreen(Screen):
             self.effects_row(s, f.fx, x + 2, 849, 20)
         u = self.active
         if u and u.hero and self.mode != 'wait':
-            self.draw_buttons(s)
+            for q in self.buttons[1:]:
+                q.draw(s, q is self.hot)
             r = pygame.Rect(1262, 787, 310, 86)
             ui.panel(s, r, 'parch', 'gold3', False, 5)
             a, c = self.hint(u)
@@ -1186,8 +1264,8 @@ class BattleScreen(Screen):
         if u.ranged:
             n = b.ammo.get('arrow', 0) + b.ammo.get('poison', 0)
             return u.name + "'s turn", f'Arrows left: {b.ammo.get("arrow", 0)}' + (f', poisoned: {b.ammo["poison"]}.' if b.ammo.get('poison') else '.') if n else 'No arrows left! Very weak shots.'
-        if u.row == 1 and any(q.row == 0 for q in b.side(0)):
-            return u.name + "'s turn", f'From the back row a melee attack does only {B.MELEE_BACK:.0%}.'
+        if b.behind(u):
+            return u.name + "'s turn", f'From the back row only {B.MELEE_BACK:.0%} of the Attack counts.'
         return u.name + "'s turn", 'Click an enemy to attack it, or choose below.'.replace('below', 'a command')
 
     def wait_text(self, u):
@@ -1228,28 +1306,46 @@ class BattleScreen(Screen):
         """What is known about the fighter under the mouse."""
         f, b, a = self.figs[u], self.b, self.active
         L = [(f'{u.name}, level {u.level}', 25, 'b', INK), (f'{int(math.ceil(max(0, f.hp)))} of {u.maxhp} health', 21, 't', INK)]
+        if u.summoner:                          # a called creature has no page of its own, so its attributes are here
+            L.append((', '.join(f'{R.STAT_NAME[k]} {int(round(n))}' for k, n in [(k, u.eff(k)) for k in ('atk', 'dfn', 'ini')] + [('reg', u.reg)] if n), 21, 't', INK))
         L += [(t, 20, 't', (120, 60, 20)) for _i, t in fx_words(f.fx)]
         if u.hero and self.mode in ('command', 'wait'):
             L.append(('Right button: attributes, equipment and spells.', 19, 't', SOFT))
-        if u.side == 1 and a and a.hero:
+        if not u.hero and a and a.hero:
             weak = [R.ELEMENT[k] for k, v in u.res.items() if v > 1.05]
-            safe = [R.ELEMENT[k] for k, v in u.res.items() if v < .6]
+            safe = [R.ELEMENT[k] for k, v in u.res.items() if 0 < v < .95]
+            never = [R.ELEMENT[k] for k, v in u.res.items() if not v]
             if weak:
                 L.append(('Weak to ' + ', '.join(weak) + '.', 20, 't', ui.DGREEN))
             if safe:
                 L.append(('Resists ' + ', '.join(safe) + '.', 20, 't', RED))
+            if never:
+                L.append(('Immune to ' + ', '.join(never) + '.', 20, 't', RED))
+            if u.mirror:
+                L.append((f'{u.mirror:.0%} of damage spells bounce back to the caster.', 20, 't', RED))
+        if u.side == 1 and a and a.hero:
             w = self.want
             if w and w[0] == 'spell' and R.SPELLS[w[1]]['kind'] == 'dmg':
-                q = R.SPELLS[w[1]]
-                p = b.spell_power(a, w[1]) * q['m'] * (1 + a.wfx.get('spdmg', 0) / 100)
-                n = p * p / (p + u.eff('dfn') * .85) * u.res.get(q['el'], 1)
-                L.append((f'{q["name"]}: about {int(n)} damage', 21, 'b', INK))
+                q, n, c = R.SPELLS[w[1]], b.reckon(a, u, w[1]), b.crit(a, True)
+                L.append((f'{q["name"]}: {span(*n)} damage', 21, 'b', INK) if n[1] else (f'{q["name"]}: no effect, it is immune', 21, 'b', RED))
+                if n[1] and c:
+                    L.append((f'{c:.0%} critical: double damage', 19, 't', SOFT))
+                if q.get('poison') and u.res.get('poison', 1) > 0:
+                    L.append(self.poison_line(u, [b.venom(a, u, q)], q['poison'][1]))
+            elif w and w[0] == 'spell' and R.SPELLS[w[1]]['kind'] == 'hold':
+                L.append(('Hold: no effect, bosses are immune', 21, 'b', RED) if u.boss else ('Hold: no effect until it acts again', 21, 'b', RED) if u.dazed else (f'Hold: {R.spell_effect("hold", *b.skill(a, "hold")):.0%} chance', 21, 'b', INK))
             elif u in b.reach(a):
-                p = a.eff('atk') * (B.MELEE_BACK if not a.ranged and a.row == 1 and any(q.row == 0 for q in b.side(0)) else 1) * (.4 if a.ranged and not sum(b.ammo.values()) else 1)
-                n = p * p / (p + u.eff('dfn')) * u.res.get('phys', 1)
-                L.append((f'Attack: about {int(n)} damage', 21, 'b', INK))
+                n = b.reckon(a, u)
+                L.append((f'Attack: {span(*n)} damage', 21, 'b', INK))
+                L.append((f'{b.crit(a):.0%} critical: double damage. {B.MISS:.0%} miss.', 19, 't', SOFT))
+                tip = a.ranged and self.arrow(a) == 'poison' and b.ammo.get('poison', 0) > 0
+                if tip or a.wfx.get('venom'):
+                    pr = u.res.get('poison', 1)
+                    L.append(self.poison_line(u, [max(1, x * B.TIP[0] * pr) for x in n], B.TIP[1], 'Poison' if tip else 'Half of the blows poison') if pr > 0 else ('Immune to poison', 21, 'b', RED))
             else:
                 L.append(('Out of reach for a melee attack', 21, 'b', RED))
+        elif a and a.hero and self.want and self.want[0] == 'spell' and u in self.want[2]:
+            L.append((self.favour(a, u, self.want[1]), 21, 'b', ui.DGREEN))
         p = self.app.mouse()
         ui.tooltip(s, (p[0], min(p[1], 640)), L, 380)
 

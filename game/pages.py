@@ -279,7 +279,7 @@ class SpellsScreen(Screen):
         s.blit(ui.img('u/tex_red'), (0, 0))
         ui.panel(s, (24, 24, 1552, 852), 'parch', 'gold9')
         text(s, 'Spells', 56, 64, 46, 'title', RED, 'lm')
-        ui.para(s, f'{c["name"]}: {first_spell(self.k)} and {h.maxsp} spell points at the beginning, {EVERY[c["every"]]}. {R.SCHOOL_NAME[c["school"]]} spells are 20% stronger.', 58, 96, 700, 22, 't', INK, 1.0)
+        ui.para(s, f'{c["name"]}: {first_spell(self.k)} and {h.maxsp} spell points at the beginning, {EVERY[c["every"]]}. {R.SCHOOL_NAME[c["school"]]} spells{" and every summoned creature" if self.k == "necro" else ""} have 20% more power.', 58, 96, 700, 22, 't', INK, 1.0)
         for n, (k, q) in enumerate(R.CLASSES.items()):
             r = self.face(n)
             s.blit(ui.face(k, r.w, r.h, n), r)
@@ -290,11 +290,11 @@ class SpellsScreen(Screen):
             text(s, f'From level {R.TIER_LEVEL[t]}', x + 105, 167, 24, 'b', RED, 'mm')
             for k, q in R.SPELLS.items():
                 if q['tier'] == t:
-                    y = self.cell(s, k, q, x, y, q['school'] == c['school'], k in h.spells)
+                    y = self.cell(s, k, q, x, y, R.mastery(self.k, k) > 1, k in h.spells)
         y = 837
         pygame.draw.rect(s, STRONG[0], (52, y - 11, 22, 22))
         pygame.draw.rect(s, STRONG[1], (52, y - 11, 22, 22), 2)
-        text(s, f'20% stronger for a {name}', 82, y, 20, 't', INK, 'lm')
+        text(s, f'20% more for a {name}', 82, y, 20, 't', INK, 'lm')
         ui.frame(s, 'lit4', (340, y - 9, 18, 18))
         text(s, 'known at the beginning', 370, y, 20, 't', INK, 'lm')
         r = text(s, 'Like this:', 972, y, 20, 'b', DARK['legendary'], 'lm')
@@ -304,8 +304,8 @@ class SpellsScreen(Screen):
 
     def cell(self, s, k, q, x, y, strong, known):
         """One spell. Returns the y for the next one."""
-        lh = ui.font('t', 17).get_linesize() * .92
-        r = pygame.Rect(x, y, 210, 42 + int(lh * len(ui.wrap(q['text'], 't', 17, 200))))
+        lh, t = ui.font('t', 17).get_linesize() * .92, R.spell_text(k, 1, self.k)
+        r = pygame.Rect(x, y, 210, 42 + int(lh * len(ui.wrap(t, 't', 17, 200))))
         if strong:
             pygame.draw.rect(s, STRONG[0], r)
             pygame.draw.rect(s, STRONG[1], r, 2)
@@ -314,7 +314,7 @@ class SpellsScreen(Screen):
         s.blit(ui.scaled('i/s_' + k, 34 / 84), (x + 5, y + 5))
         text(s, q['name'], x + 45, y + 2, 20, 'b', DARK['legendary'] if q['rare'] else INK, fit=160)
         text(s, f'{q["cost"]} spell points', x + 45, y + 22, 17, 't', (40, 80, 160))
-        ui.para(s, q['text'], x + 6, y + 39, 200, 17, 't', INK, .92)
+        ui.para(s, t, x + 6, y + 39, 200, 17, 't', INK, .92)
         return r.bottom + 4
 
 
@@ -445,13 +445,15 @@ class EncounterScreen(Popup):
         self.foe, self.group, self.ambush, self.place = foe, [tuple(e) for e in (group or foe['g'])], ambush, place
         self.scene = W.lair(place)['scene'] if place else scene_of(app.game)
         g = app.game
-        self.free = foe is not None and not foe.get('woken')
+        self.free, self.one = foe is not None and not foe.get('woken'), len(self.group) == 1
         if not self.free:
-            self.nosave = 'They are already upon you!'
+            self.nosave = 'It is already upon you!' if self.one else 'They are already upon you!'
             if not ambush:
                 g.save('auto')
         self.risk, self.quick = g.looks(self.group), g.looks(self.group, True)
-        a = [('Attack', self.fight, 'red', OKAY + (pygame.K_a,), True), ('Quick fight', self.fast, 'brown', (pygame.K_q,), True)]
+        a = [('Attack', self.fight, 'red', OKAY + (pygame.K_a,), True)]
+        if not ambush:                      # who finds a camp never changes: a quick fight would tell in a moment whether that night is a good one
+            a.append(('Quick fight', self.fast, 'brown', (pygame.K_q,), True))
         if self.free:
             a.append(('Cancel', self.back, 'tan', (pygame.K_c,), True))
         self.row(a)
@@ -474,19 +476,19 @@ class EncounterScreen(Popup):
         s.blit(foes_picture(self.scene, self.group, self.PIC.w, self.PIC.h), self.PIC)
 
     def words(self, s):
-        from mapview import ODDS, ODDS_COLOR, PLURAL, TIER_NAME, count_foes
-        g, x = self.game, self.X0
+        from mapview import ODDS, ODDS_COLOR, PLURAL, count_foes, group_name
+        g, x, one = self.game, self.X0, self.one
         boss = next((k for k, _l in self.group if R.ENEMIES[k]['boss']), None)
         if boss:
             t, line = R.ENEMIES[boss]['name'], R.ENEMIES[boss].get('line', 'The master of this place turns to look at you.')
         elif self.place:
             t, line = W.lair(self.place)['name'], 'Somebody is waiting inside.'
         elif self.foe and not self.free:
-            t, line = 'The guardians wake up!', 'They were waiting for somebody to touch the chest.'
+            t, line = ('The guardian wakes up!', 'It was waiting for somebody to touch the chest.') if one else ('The guardians wake up!', 'They were waiting for somebody to touch the chest.')
         elif not self.free:
-            t, line = 'You are attacked!', 'They come out of nowhere. There is no time to run.' if not self.ambush else 'Something has found your fire. They strike first.'
+            t, line = 'You are attacked!', f'{"It comes" if one else "They come"} out of nowhere. There is no time to run.' if not self.ambush else f'Something has found your fire. {"It strikes" if one else "They strike"} first.'
         else:
-            t, line = TIER_NAME[self.foe['t']], 'They have not seen you yet.'
+            t, line = group_name(self.foe), f'{"It has" if one else "They have"} not seen you yet.'
         text(s, t, x + self.W0 / 2, 212, 40, 'title', RED, 'mm', fit=self.W0)
         y = ui.para(s, line, x, 242, self.W0, 23, 't', SOFT, 1.0, 'm') + 10
         n = len(self.group)
@@ -503,10 +505,11 @@ class EncounterScreen(Popup):
             y += 49
         y = 536
         pygame.draw.line(s, (176, 140, 96), (x, y), (x + self.W0, y), 2)
-        text(s, f'They look {ODDS[self.risk]}', x + 10, y + 26, 28, 'b', ODDS_COLOR[self.risk], 'lm')
-        text(s, f'Quick fight: {ODDS[self.quick]}', x + 10, y + 58, 21, 't', ODDS_COLOR[self.quick], 'lm')
+        text(s, f'{"It looks" if one else "They look"} {ODDS[self.risk]}', x + 10, y + 26, 28, 'b', ODDS_COLOR[self.risk], 'lm')
+        if not self.ambush:
+            text(s, f'Quick fight: {ODDS[self.quick]}', x + 10, y + 58, 21, 't', ODDS_COLOR[self.quick], 'lm')
         q = R.spoils(self.group)
-        text(s, 'Spoils: ' + next(w for a, w in SPOILS if q < a), x + self.W0 - 10, y + 26, 24, 'b', INK, 'rm')
+        text(s, 'Spoils: ' + ('a treasure' if boss else next(w for a, w in SPOILS if q < a)), x + self.W0 - 10, y + 26, 24, 'b', INK, 'rm')       # a master always leaves two good things, whatever his level
         text(s, f'{ui.money(sum(R.enemy_xp(k, l) for k, l in self.group))} experience', x + self.W0 - 10, y + 58, 21, 't', SOFT, 'rm')
 
 
@@ -566,12 +569,14 @@ class GateScreen(Popup):
         d, x, g = self.d, self.X0, self.game
         text(s, d['name'], x + self.W0 / 2, 230, 42, 'title', RED, 'mm', fit=self.W0)
         y = ui.para(s, d['text'], x, 280, self.W0, 28, 't', INK, 1.1, 'm') + 18
-        text(s, f'Enemies of level {d["lv"][0]} to {d["lv"][1]}', x + self.W0 / 2, y + 10, 25, 'b', INK, 'mm')
-        y += 44
+        lv = [l for f in g.inside(self.k).foes if f['on'] for _k, l in f['g']]
+        if lv:
+            text(s, f'Enemies of level {min(lv)} to {max(lv)}' if min(lv) < max(lv) else f'Enemies of level {lv[0]}', x + self.W0 / 2, y + 10, 25, 'b', INK, 'mm')
+            y += 44
         if self.shut:
             ui.para(s, f'Seven locks, seven runes. You carry {len(g.runes)}.', x, y, self.W0, 26, 'b', RED, 1.05, 'm')
         elif self.clear:
-            ui.para(s, 'Its master is dead. Only echoes are left.', x, y, self.W0, 25, 't', SOFT, 1.05, 'm')
+            ui.para(s, 'Its master is dead, but somebody still walks down there.' if lv else 'Its master is dead. Only echoes are left.', x, y, self.W0, 25, 't', SOFT, 1.05, 'm')
         elif d.get('rune'):
             ui.para(s, 'One of the seven runes is down there.', x, y, self.W0, 25, 't', (30, 90, 140), 1.05, 'm')
         if d.get('final') or d.get('rune'):
@@ -605,14 +610,16 @@ class CampScreen(Popup):
 
     def picture(self, s):
         from fight import scene_of
-        q = ui.keep(('camp', scene_of(self.game)), lambda: self.night(scene_of(self.game)))
+        n = round(4 * (self.game.dark() if self.game.map.outside else 1))
+        q = ui.keep(('camp', scene_of(self.game), n), lambda: self.night(scene_of(self.game), n / 4))
         s.blit(q, self.PIC)
 
-    def night(self, scene):
+    def night(self, scene, dark):
+        """dark: 0 by day, 1 at midnight or under the ground."""
         r = self.PIC
         c = pygame.Surface(r.size).convert()
         c.blit(pygame.transform.smoothscale(ui.img('s/' + scene), (1040, 585)), (-270, -130))
-        c.fill((120, 128, 190), special_flags=pygame.BLEND_RGB_MULT)
+        c.fill(tuple(int(a + (b - a) * dark) for a, b in ((226, 120), (222, 128), (224, 190))), special_flags=pygame.BLEND_RGB_MULT)
         t = ui.img('m/tent')
         t = pygame.transform.smoothscale(t, (int(t.get_width() * 2.1), int(t.get_height() * 2.1)))
         c.blit(t, (40, r.h - t.get_height() - 60))
@@ -625,10 +632,11 @@ class CampScreen(Popup):
         return c
 
     def words(self, s):
-        x = self.X0
+        x, g = self.X0, self.game
+        out, late = g.map.outside, g.dark() > .4
         text(s, 'Make camp?', x + self.W0 / 2, 230, 42, 'title', RED, 'mm')
-        y = ui.para(s, 'Sleeping under the sky costs nothing. A quiet night gives back 60% of all health and spell points.', x, 284, self.W0, 26, 't', INK, 1.1, 'm') + 14
-        y = ui.para(s, f'But the fire can be seen from far away. The chance of an attack is {R.NIGHT_RISK:.0%}, by enemies {R.NIGHT:g} times stronger than the ones on the road, and they strike first.', x, y, self.W0, 26, 't', INK, 1.1, 'm') + 14
+        y = ui.para(s, f'Sleeping {"under the sky" if out else "on the bare stones"} costs nothing. {"A quiet night" if out and late else "Eight quiet hours"} {"gives" if out and late else "give"} back 60% of all health and spell points.', x, 284, self.W0, 26, 't', INK, 1.1, 'm') + 14
+        y = ui.para(s, f'But the {"fire" if late or not out else "smoke"} can be seen from far away. The chance of an attack is {R.NIGHT_RISK:.0%}, by enemies {g.bold():g} times stronger than the ones {"on the road" if out else "that walk down here"}, and they strike first.', x, y, self.W0, 26, 't', INK, 1.1, 'm') + 14
         ui.para(s, 'Inns cost money, and there everybody wakes up.', x, y, self.W0, 23, 't', SOFT, 1.1, 'm')
 
 
@@ -672,7 +680,7 @@ class LootMixin:
             return
         q = self.loot[self.at]
         if q[0] == 'item':
-            h = max((h for h in self.game.party if R.can_use(h.cls, q[1])), key=lambda h: h.better(q[1]), default=self.game.party[0])
+            h = max(self.game.party, key=lambda h: (h.better(q[1]) > .4, R.suits(h.cls, q[1]['slot'], q[1]['kind']), h.gain(q[1])))     # who has most use for it: not just the first one who can put it on
             ui.tooltip(s, self.app.mouse(), item_lines(q[1], h), 400)
         elif q[0] == 'pot':
             ui.tooltip(s, self.app.mouse(), [(R.POTIONS[q[1]]['name'], 25, 'b', INK), (R.POTIONS[q[1]]['text'], 21, 't', INK)])
@@ -749,7 +757,7 @@ class VictoryScreen(LootMixin, Screen):
             u = self.used
             d = [f'{sum(u["pots"].values())} potions' if sum(u['pots'].values()) != 1 else '1 potion'] if u['pots'] else []
             if u['ammo'] > 0:
-                d.append(f'{u["ammo"]} arrows')
+                d.append(f'{u["ammo"]} arrow{"s" * (u["ammo"] != 1)}')
             text(s, 'A short and ugly fight.' + (' Used: ' + ' and '.join(d) + '.' if d else ''), 800, y + 30, 24, 't', SOFT, 'mm')
         else:
             text(s, 'What they leave behind' if self.loot else 'They carried nothing else.', 800, y + 30, 25, 't', SOFT, 'mm')
@@ -872,7 +880,7 @@ class ChestScreen(LootMixin, Popup):
             text(s, f'{self.p}% to open it', x + 194, y + 74, 30, 'b', c)
             if self.keepers:
                 ls = [l for _k, l in self.keepers['g']]
-                t = f'It is well above your level. Its guardians, of level {max(ls)}, will come out as soon as you touch it. The lock can only be tried if you beat them.'
+                t = f'It is well above your level. Its {"guardian" if len(ls) == 1 else "guardians"}, of level {max(ls)}, will come out as soon as you touch it. The lock can only be tried if you beat {"it" if len(ls) == 1 else "them"}.'
             else:
                 t = f'If it fails, it explodes: only half of the gold is left, and {self.risk()}. It can only be tried once, and loading the game does not change its luck.'
             ui.para(s, t, x, y + 142, self.W0, 23, 't', SOFT, 1.08, 'm')
@@ -900,12 +908,12 @@ class DefeatScreen(Screen):
     def __init__(self, app, foe, camp=0, quick=False, chest=False):
         super().__init__(app)
         self.advice = ('The game was saved just before you touched the chest. Its luck does not change: come back later with better hands.' if chest else
-                       'The game was saved just before you made camp. The same enemies will come that night: an inn may be a better choice.' if camp else
+                       'The game was saved just before you made camp. The same enemies will come again: an inn may be a better choice.' if camp else
                        'The game was saved just before this fight. Another quick fight would end in the same way: play it yourself' + (', or try another enemy.' if foe else '.') if quick else
                        'The game was saved just before this fight. Luck changes with every try' + (', but another enemy may be a better choice.' if foe else '.'))
         g = app.game
         B_ = lambda n, l, f, c, k: Button((590, 372 + n * 78, 420, 64), l, f, None, c, k, size=27)
-        self.buttons = [B_(0, 'Try again', self.again, 'gold', OKAY), B_(1, 'Load a game', lambda: app.push(SlotsScreen(app, False)), 'red', None), B_(2, 'Wake up at the last inn', self.wake, 'brown', None), B_(3, 'Main menu', lambda: to_title(app), 'tan', None)]
+        self.buttons = [B_(0, 'Try again', self.again, 'gold', OKAY), B_(1, 'Load a game', lambda: app.push(SlotsScreen(app, False)), 'red', None), B_(2, 'Wake up where the road begins' if g.homeless else 'Wake up at the last inn', self.wake, 'brown', None), B_(3, 'Main menu', lambda: to_title(app), 'tan', None)]
         g.count['lost'] += 1
 
     def again(self):
@@ -913,10 +921,10 @@ class DefeatScreen(Screen):
 
     def wake(self):
         from mapview import MapScreen
-        lost = self.game.wipe()
+        lost, where = self.game.wipe(), 'where the road begins' if self.game.homeless else 'at the inn'
         self.game.save('auto')
         self.app.reset(MapScreen(self.app))
-        self.app.note(f'You wake up at the inn. {ui.money(lost)} coins are gone.')
+        self.app.note(f'You wake up {where}. {ui.money(lost)} coins are gone.')
 
     def draw(self, s):
         from fight import scene_of
@@ -924,10 +932,10 @@ class DefeatScreen(Screen):
         ui.dim(s, 110, (60, 14, 10))
         ui.paper(s, 'p_big', 310, 130)
         text(s, 'The party has fallen', 800, 204, 56, 'title', RED, 'mm')
-        ui.para(s, 'Four shapes in the grass, and nobody left to tell the story.', 430, 250, 740, 28, 't', INK, 1.0, 'm')
+        ui.para(s, 'Four shapes on the ground, and nobody left to tell the story.', 430, 250, 740, 28, 't', INK, 1.0, 'm')
         ui.para(s, self.advice, 430, 300, 740, 23, 't', SOFT, 1.0, 'm')
         self.draw_buttons(s)
-        text(s, 'At the inn you wake up healed, with half the gold and without the experience of this level.', 800, 712, 22, 't', SOFT, 'mm')
+        text(s, 'You wake up healed, but with half the gold and without the experience of this level.', 800, 712, 22, 't', SOFT, 'mm')
 
 
 class EndingScreen(Screen):
@@ -1057,7 +1065,7 @@ class SlotsScreen(Sheet):
                 text(s, 'Click again to replace it', r.x + 480, r.centery, 26, 'b', (176, 40, 24), 'lm')
                 continue
             text(s, h['place'], r.x + 480, r.y + 20, 24, 'b', INK, 'lm', fit=340)
-            text(s, f'{h["day"]}. {h["runes"]} runes', r.x + 480, r.y + 48, 20, 't', SOFT, 'lm')
+            text(s, f'{h["day"]}. {h["runes"]} rune{"s" * (h["runes"] != 1)}', r.x + 480, r.y + 48, 20, 't', SOFT, 'lm')
             coin(s, r.right - 180, r.centery, h['gold'], 22, INK, 'r', None)
             text(s, time.strftime('%d %b, %H:%M', time.localtime(h['time'])), r.right - 16, r.centery, 20, 't', SOFT, 'rm')
         self.draw_buttons(s)
@@ -1131,13 +1139,13 @@ class CheatScreen(Sheet):
         self.draw_buttons(s)
 
 
-HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the right button to look around. Tab shows the whole map, as far as you have seen it. Every step takes time.'),
+HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the right button to look around. Tab shows the whole map, as far as you have seen it. Every step takes time, and at night there are more ambushes.'),
         ('Enemies', 'Point at them to see how many they are and how dangerous they look. They stay there and never change with your level: leave the strong ones, fight on the roads to grow, and come back. The stronger, the better they pay.'),
-        ('Saving', 'F5 saves, anywhere but in a fight. F9 loads, at any time. The game also saves itself just before every fight and every chest. Loading does not change what a chest, a night or a quick fight will bring. Only the fights that you play yourself are different every time.'),
-        ('Fighting', 'Attack, Spell or Item; or Wait, to act half a turn later. More initiative means more turns. The front row, the two heroes nearer to the enemy, protects the back row while one of them stands; but masters sometimes reach over it, and bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. The right button on a hero shows attributes, equipment and spells. If one hero is still standing, you win.'),
-        ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A hero can be brought back only once in each fight.'),
+        ('Saving', 'F5 saves, anywhere but in a fight. F9 loads, at any time. The game also saves itself just before every fight and every chest. Loading does not change what a chest, a night or a quick fight will bring, nor when an ambush comes: only who comes in it, and the fights that you play yourself.'),
+        ('Fighting', 'Attack, Spell or Item; or Wait, to act half a turn later. More initiative means more turns. The front row, the two heroes nearer to the enemy, protects the back row while one of them stands; but masters sometimes reach over it, and bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. The right button on a hero shows attributes, equipment and spells. If one hero is still standing, you win, but the fallen earn no experience.'),
+        ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A called creature leaves when its caller falls or calls another. A hero can be brought back only once in each fight.'),
         ('Chests', 'If the lock wins, the chest explodes. Hard locks guard better treasures and make worse explosions. A chest well above your level wakes up its own guardians. Thieves have the best hands.'),
-        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads. Magic shops heal and raise the dead, for a price.'),
+        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads: those fights cannot be quick ones. Magic shops heal and raise the dead, for a price.'),
         ('The goal', 'Seven runes, one in each land, open the Dragonmaw. Behind that door is Vorax. On the way, look into castles, broken towers and old bones: each has a master and a treasure of its own.')]
 
 

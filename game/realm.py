@@ -97,5 +97,5 @@ def lair(p):
 
 STORY = ['Ten years ago a dragon woke under the mountain, and the sky turned to ash.', 'Men called him Vorax, the Last Flame. Seven kings marched against him. The Dragonmaw closed behind them, and seven runes sealed the door.',
          'The runes are scattered now, each one in the hands of something that will not give it back.', 'Find the seven. Open the door. Put out the fire.']
-ENDING = ['The last flame goes out without a sound.', 'For a while there is only the dark, and four people breathing.', 'Then, far above, through the crack in the mountain, something falls on your faces. It is cold. It is clean. It is snow.',
+ENDING = ['The last flame goes out without a sound.', 'For a while there is only the dark, and somebody breathing.', 'Then, far above, through the crack in the mountain, something falls on your faces. It is cold. It is clean. It is snow.',
           'They will tell this story for a hundred years, and they will get most of it wrong. But every spring, when the hills of Karthmoor turn green again, somebody will remember your names.']

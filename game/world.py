@@ -15,13 +15,13 @@ from ui import DATA, SAVES
 DAY = 288                   # steps in a day, five minutes each
 HP_STEP, SP_STEP = .12, .005     # x regeneration, and x all the spell points of the hero: recovered with every step
 QUICK = B.QUICK_ENEMY
-EVEN = (1.3, .32, 9), (3.23, 0, 6)      # how strong a group is, next to the party, when it wins half of the fights (a * level ** b), and how fast that changes (k). Ordinary groups, groups with a master
+EVEN = 1.34, .32, 9      # how strong a group is, next to the party, when it wins half of the fights (a * level ** b), and how fast that changes (k). The masters have numbers of their own: rules.RIVAL
 VERSION = 2         # of the saved games: those of another version have other creatures and other rules, and are not opened
 
 # How uneven the fixed enemies are: share of the groups, levels above the place, how crowded, how good the reward
 TIERS = [dict(name='stragglers', share=.24, lv=-1, hard=-.55, luck=0), dict(name='band', share=.36, lv=0, hard=.25, luck=.1), dict(name='strong band', share=.24, lv=2, hard=.9, luck=.6), dict(name='guardians', share=.16, lv=5, hard=1.2, luck=1.3)]
 SPOTS, CHESTS = 19, 11      # per region
-ROAD = (.05, .35, .65)       # how hard the groups that attack on the road can be
+ROAD = (-.25, .05, .35)      # how hard the groups that attack on the road can be
 KIND = .6, 14              # but the first roads are kinder: so much less at level 1, nothing from this level on
 
 
@@ -346,7 +346,7 @@ class Game:
         if self.risk < self.luck('road', self.roads).expovariate(1):        # it was decided when the last one ended
             return None
         self.calm, self.risk, self.roads = 0, 0.0, self.roads + 1
-        rng = self.luck('road band', self.roads)
+        rng = random.Random()                   # the moment was already decided; who they are is not, so that nobody is stuck with the same ones after loading
         self.pending = self.wanderers(rng, rng.choice(ROAD))
         return self.pending
 
@@ -356,7 +356,7 @@ class Game:
         """Level of the random enemies: that of the party, more or less. Levels given by the cheat do not count, or they would bring enemies nobody is dressed for."""
         lv = min(self.level, max(self.level - self.gift, self.here['lv'][0])) if self.gift else self.level
         top = self.here['lv'][1] + 1
-        lv = min(lv, top + (lv - top) * (.85 if self.here is W.REGIONS[-1] else .4))        # every land has its own beasts: they grow less than a party that has outgrown the place
+        lv = min(lv, top + (lv - top) * (.3 if self.here is W.REGIONS[-1] else .4))        # every land has its own beasts: they grow less than a party that has outgrown the place
         return max(1, round(lv + rng.triangular(-2.5, 3, 0)))
 
     def wanderers(self, rng, hard=0.0, lv=None):
@@ -364,9 +364,13 @@ class Game:
         lv = lv or self.wild_level(rng)
         return W.build_group(self.here['bands'], lv, W.budget(lv, hard - KIND[0] * max(0, 1 - (lv - 1) / (KIND[1] - 1))), rng)
 
-    def prowlers(self, rng):
-        """Those who find a camp: R.NIGHT times stronger than the ones on the road, because they are more and of higher levels."""
-        lv, k, best = self.wild_level(rng), R.NIGHT ** .5, None         # threat grows with health and with attack; strength is the product of both
+    def bold(self):
+        """How many times stronger than the ones on the road are those who would find a camp made now. Down in the dungeons it is always dark."""
+        return R.DAYLIGHT if self.map.outside and self.dark() <= .4 else R.NIGHT
+
+    def prowlers(self, rng, bold=None):
+        """Those who find a camp: so many times stronger than the ones on the road, because they are more and of higher levels."""
+        lv, k, best = self.wild_level(rng), (bold or self.bold()) ** .5, None         # threat grows with health and with attack; strength is the product of both
         goal = k * sum(R.threat(self.wanderers(rng, h, lv)) for h in ROAD * 4) / (4 * len(ROAD))
         for _i in range(14):
             g = W.build_group(self.here['bands'], lv, W.budget(lv) * k, rng)
@@ -414,11 +418,16 @@ class Game:
         return out[::-1]
 
     # -- dungeons
-    def enter(self, name):
-        self.back = list(self.pos)
+    def inside(self, name):
+        """A dungeon and what lives in it, even if nobody has gone in yet."""
         if name not in self.places:
             self.places[name] = Place(name)
             fill_dungeon(self.places[name], random.Random(self.seed + sum(map(ord, name)) * 7919))
+        return self.places[name]
+
+    def enter(self, name):
+        self.back = list(self.pos)
+        self.inside(name)
         self.where = name
         self.pos = list(self.map.start)
         self.calm = 0
@@ -444,10 +453,12 @@ class Game:
 
     def chance(self, foes, quick=False):
         """More or less how often a party like this one beats such a group: a guess by number, kind and level. The rest is trial and error."""
-        foes = [tuple(f) for f in foes]
-        a, b, k = EVEN[any(R.ENEMIES[f[0]]['boss'] for f in foes)]
-        q = R.threat(foes) * (1.16 if quick else 1) / max(.1, sum(h.power() for h in self.party))
-        return 1 / (1 + (q / (a * self.level ** b)) ** k)
+        foes, us = [tuple(f) for f in foes], max(.1, sum(h.power() for h in self.party))
+        boss = next((k for k, _l in foes if R.ENEMIES[k]['boss']), None)
+        if boss:
+            return 1 / (1 + (R.RIVAL[boss] * R.HARD ** .55 * (1.7 if quick else 1) / us) ** 5)
+        a, b, k = EVEN
+        return 1 / (1 + (R.threat(foes) * (1.16 if quick else 1) / us / (a * self.level ** b)) ** k)
 
     def looks(self, foes, quick=False):
         """How a group looks next to the party, 0 harmless ... 5 hopeless."""
@@ -494,6 +505,12 @@ class Game:
         if foe.get('woken'):                # the guardians of a chest: it can be tried now
             self.place.chests[foe['c']]['calm'] = True
         self.place.index()
+
+    @property
+    def homeless(self):
+        """No inn has been visited yet: the only safe place is the one where the road begins."""
+        s = next(p for p in self.places['world'].map.pois if p['k'] == 'start')
+        return list(self.inn) == [s['i'], s['j']]
 
     def wipe(self):
         """All four fell: somebody drags them to the last inn. Half the gold and the experience of the level are gone."""
@@ -606,7 +623,7 @@ class Game:
 
     def camp(self):
         """Eight hours under the open sky. Returns a group if something finds the fire."""
-        night = self.luck('night', self.nights)     # the next one is already decided, wherever and whenever it is
+        night, bold = self.luck('night', self.nights), self.bold()      # the next one is already decided, wherever and whenever it is; only that by day they are not so strong
         self.nights += 1
         self.steps += 48
         found = night.random() < R.NIGHT_RISK
@@ -616,7 +633,7 @@ class Game:
                 h.hp, h.sp = min(h.maxhp, h.hp + h.maxhp * k), min(h.maxsp, h.sp + h.maxsp * k)
         self.calm = 0
         if found:
-            return self.prowlers(night)
+            return self.prowlers(night, bold)
         self.steps += 48
         return None
 

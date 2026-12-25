@@ -6,6 +6,11 @@ from ui import DATA
 SND = DATA / 'snd'
 
 
+def loud(x):
+    """Strength of the sound for a mark of the options, 0 to 1. Ears count in steps, not in amounts: every tenth sounds equally softer than the one before, down to almost nothing."""
+    return 100 ** (x - 1) if x > 0 else 0.0
+
+
 class Sound:
     def __init__(self, app):
         self.app, self.fx = app, {}
@@ -18,7 +23,7 @@ class Sound:
             self.next = name
 
     def play(self, name, vol=1.0):
-        v = self.app.options['sound'] * vol
+        v = loud(self.app.options['sound']) * vol
         if v <= 0:
             return
         s = self.fx.get(name)
@@ -31,10 +36,10 @@ class Sound:
         if s:
             c = s.play()
             if c:
-                c.set_volume(min(1.0, v))
+                c.set_volume(max(1 / 128, min(1.0, v)))
 
     def update(self, dt):
-        top = self.app.options['music']
+        top = loud(self.app.options['music'])
         if self.next:
             if self.now and self.level > 0:
                 self.level = max(0.0, self.level - dt * 2.2)
@@ -48,7 +53,7 @@ class Sound:
                     pass
         elif self.level < 1:
             self.level = min(1.0, self.level + dt * 1.4)
-        v = round(top * self.level ** 1.5, 3)
+        v = round(top * self.level ** 1.5, 4)
         if v != getattr(self, 'last', None):
             self.last = v
             pygame.mixer.music.set_volume(v)

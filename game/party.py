@@ -10,7 +10,7 @@ import ui
 from ui import CREAM, GOLD, INK, RED, SOFT, Button, Screen, text
 
 DARK = dict(common=INK, fine=(40, 106, 38), rare=(26, 76, 168), epic=(126, 38, 158), set=(0, 112, 96), legendary=(184, 80, 8))
-KIND_WORD = dict(cloth='cloth', light='leather', heavy='heavy')
+KIND_WORD = dict(cloth='cloth', light='leather', heavy='heavy', scale='scale')
 OK, BAD = (34, 104, 34), (176, 40, 24)
 
 
@@ -74,14 +74,21 @@ def item_lines(it, h=None, price=None, worn=False):
     return L
 
 
+def too_dear(h, k):
+    """A spell that costs more than all the spell points of this hero."""
+    return round(R.SPELLS[k]['cost'] * (1 - min(50, h.fx('spcost')) / 100)) > h.maxsp
+
+
 def spell_lines(k, h=None, rank=None):
     s = R.SPELLS[k]
     r = rank or (h.spells.get(k, 1) if h else 1)
-    L = [(f'{s["name"]} {R.ROMAN[r]}', 26, 'b', INK), (f'{R.SCHOOL_NAME[s["school"]]} magic, circle {s["tier"]}, {s["cost"]} spell points', 19, 't', SOFT), (s['text'], 21, 't', INK)]
-    if r < R.MAX_RANK and h and k in h.spells:
-        L.append(('Every rank makes it 18% stronger.', 18, 't', SOFT))
-    if h and R.CLASSES[h.cls]['school'] == s['school']:
-        L.append((f'{h.name} is a master of this school: 20% stronger.', 19, 't', OK))
+    L = [(f'{s["name"]} {R.ROMAN[r]}', 26, 'b', INK), (f'{R.SCHOOL_NAME[s["school"]]} magic, circle {s["tier"]}, {s["cost"]} spell points', 19, 't', SOFT), (R.spell_text(k, r, h and h.cls), 21, 't', INK)]
+    if r < R.max_rank(k) and h and k in h.spells or R.max_rank(k) == 1:
+        L.append((R.rank_text(k), 18, 't', SOFT))
+    if h and R.mastery(h.cls, k) > 1:
+        L.append((f'{h.name} is a master of ' + ('this school' if R.CLASSES[h.cls]['school'] == s['school'] else 'summoning') + ': 20% ' + ('more power.' if 'v' not in s else 'stronger.'), 19, 't', OK))
+    if h and too_dear(h, k):
+        L.append((f'{h.name} has only {h.maxsp} spell points: not enough to cast it.', 19, 't', BAD))
     return L
 
 
@@ -89,8 +96,7 @@ def mend(h, k):
     """How much a healing spell restores outside a battle."""
     u = B.hero_unit(h, 0)
     s = R.SPELLS[k]
-    r = 1.2 if R.CLASSES[h.cls]['school'] == s['school'] else 1.0
-    return (s.get('flat', 0) + u.pow * R.rank_mult(h.spells[k]) * r * s.get('m', 0)) * (1 + u.wfx.get('heal', 0) / 100)
+    return (s.get('flat', 0) + u.pow * R.spell_mult(k, h.spells[k], h.cls) * s.get('m', 0)) * (1 + u.wfx.get('heal', 0) / 100)
 
 
 def spell_price_now(h, k):
@@ -613,7 +619,7 @@ class LevelScreen(Screen):
 
     def line(self, n):
         n -= self.top * 2
-        return pygame.Rect(768 + n % 2 * 396, 176 + n // 2 * 62, 388, 57) if 0 <= n < 20 else None
+        return pygame.Rect(768 + n % 2 * 396, 142 + n // 2 * 62, 388, 57) if 0 <= n < 20 else None
 
     def find(self, pos):
         return next((k for n, k in enumerate(self.can) if self.line(n) and self.line(n).collidepoint(pos)), None)
@@ -683,12 +689,12 @@ class LevelScreen(Screen):
                 known = h.spells.get(k, 0)
                 text(s, sp['name'] + (' ' + R.ROMAN[known + 1] if known else ''), r.x + 60, r.y + 4, 24, 'b', INK, fit=250)
                 text(s, f'{R.SCHOOL_NAME[sp["school"]]}, circle {sp["tier"]}' + (', higher rank' if known else ''), r.x + 60, r.y + 31, 18, 't', (150, 70, 10) if known else SOFT)
-                text(s, sp['cost'], r.right - 10, r.centery, 21, 'n', (40, 80, 160), 'rm')
+                text(s, sp['cost'], r.right - 10, r.centery, 21, 'n', BAD if too_dear(h, k) else (40, 80, 160), 'rm')
             if len(self.can) > 20:
-                text(s, 'Mouse wheel for more', 1162, 802 - 24, 18, 't', SOFT, 'mb')
+                text(s, 'Mouse wheel for more', 1162, 771, 18, 't', SOFT, 'mm')
         elif h.spells:
             for n, k in enumerate(sorted(h.spells, key=lambda k: R.SPELLS[k]['tier'])[:20]):
-                r = pygame.Rect(768 + n % 2 * 396, 176 + n // 2 * 62, 388, 57)
+                r = pygame.Rect(768 + n % 2 * 396, 142 + n // 2 * 62, 388, 57)
                 s.blit(ui.scaled('i/s_' + k, 47 / 84), (r.x + 5, r.y + 5))
                 text(s, f'{R.SPELLS[k]["name"]} {R.ROMAN[h.spells[k]]}', r.x + 60, r.centery, 24, 't', INK, 'lm')
         self.draw_buttons(s)
@@ -989,7 +995,7 @@ class MagicScreen(House):
         h, s = self.h, R.SPELLS[k]
         r = h.spells.get(k, 0)
         need = R.TIER_LEVEL[s['tier']] + (r * 3 if r else 0)
-        if r >= R.MAX_RANK:
+        if r >= R.max_rank(k):
             return 0, 'Nothing more to learn'
         if h.level < need:
             return 0, f'Needs level {need}'
@@ -1059,9 +1065,9 @@ class MagicScreen(House):
                     pygame.draw.rect(s, (240, 220, 180), (740, y, 824, 86))
                 ui.slot_box(s, (752, y + 8, 70, 70), 'i/s_' + k, R.RARITY_COLOR['legendary'] if q['rare'] else None, self.at == k)
                 r = self.h.spells.get(k, 0)
-                text(s, q['name'] + (f' {R.ROMAN[r + 1]}' if 0 < r < R.MAX_RANK else ''), 838, y + 5, 26, 'b', DARK['legendary'] if q['rare'] else INK)
+                text(s, q['name'] + (f' {R.ROMAN[r + 1]}' if 0 < r < R.max_rank(k) else ''), 838, y + 5, 26, 'b', DARK['legendary'] if q['rare'] else INK)
                 text(s, f'{R.SCHOOL_NAME[q["school"]]}, circle {q["tier"]}' + (', only sold in shops' if q['rare'] else '') + (f'. {self.h.name} knows rank {R.ROMAN[r]}' if r else ''), 838, y + 34, 19, 't', SOFT)
-                text(s, q['text'], 838, y + 56, 20, 't', INK, fit=530)
+                text(s, R.spell_text(k, min(R.max_rank(k), r + 1), self.h.cls), 838, y + 56, 20, 't', INK, fit=530)
                 w = self.offer(k)[1]
                 if w:
                     text(s, w, 1556, y + 42, 20, 'b', SOFT, 'rm')
@@ -1081,7 +1087,7 @@ class MagicScreen(House):
                     text(s, 'Fallen. We can call them back.', 1166, y + 34, 25, 't', INK, 'lm', fit=392)
         self.draw_buttons(s)
         if self.at and self.app.top is self:
-            ui.tooltip(s, self.app.mouse(), spell_lines(self.at, self.h, min(R.MAX_RANK, self.h.spells.get(self.at, 0) + 1)), 380)
+            ui.tooltip(s, self.app.mouse(), spell_lines(self.at, self.h, min(R.max_rank(self.at), self.h.spells.get(self.at, 0) + 1)), 380)
 
 
 class InnScreen(House):

@@ -24,17 +24,17 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 | F5 | save, anywhere except in combat |
 | F9 | load |
 | F11 | full screen or window |
-| Esc | back, or open the menu |
+| Esc | back, or open the menu, also in a fight |
 
 ## What is in it
 
 - 8 classes to build your party, balanced so that none is better than the others in the long run, 38 spells and 16 equipment sets.
-- 8 lands, 15 dungeons and 86 kinds of enemies, 23 of them bosses with a name of their own.
+- 8 lands, 15 dungeons and 84 kinds of enemies, 23 of them bosses with a name of their own.
 - Initiative decides who acts and how often. Four commands: attack, spell, item and wait. A heavy blow can stun.
 - Magic is scarce. Ten creatures can be summoned, up to a dragon, a phoenix or the Skeleton King.
 - Locked chests with traps: the harder the lock, the better the treasure and the worse the explosion.
-- Loading a game does not change what a chest, a night or a quick fight will bring. Only the fights you play yourself are different every time.
-- Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. Tuned with hundreds of simulated adventures: a party that goes straight from boss to boss beats one of them in ten tries, and the last one in a hundred. Gaining levels on the roads, whole sets and legendary items change that. A single number changes the difficulty: `HARD`, in `game/rules.py`. For a gentler start, *Options → Cheat* gives the whole party 10 levels when a new game begins.
+- Loading a game does not change what a chest, a night or a quick fight will bring, nor when the next ambush comes. Only who comes in it, and the fights you play yourself, are different every time.
+- Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. Tuned with hundreds of simulated adventures: a party that goes straight from boss to boss beats more or less one of them in ten tries, and the last one is the strongest of all. Gaining levels on the roads, whole sets and legendary items change that. A single number changes the difficulty: `HARD`, in `game/rules.py`. For a gentler start, *Options → Cheat* gives the whole party 10 levels when a new game begins.
 
 Made with Python and pygame. The drawings, the music and the sounds were created for this game.
 

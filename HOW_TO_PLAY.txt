@@ -16,13 +16,14 @@ KEYS
   F5                         save (anywhere except in combat)
   F9                         load
   F11                        full screen or window
-  Esc                        back, or open the menu
+  Esc                        back, or open the menu (options, load, quit), also in a fight
 
 SAVING
   The game saves itself just before every fight and every chest: if it goes
   wrong, "Try again".
-  A fight that you play yourself is different every time. What a chest, a night,
-  an ambush or a quick fight will bring is already decided: loading does not change it.
+  A fight that you play yourself is different every time. What a chest, a night or a
+  quick fight will bring is already decided: loading does not change it. When the next
+  ambush comes is decided too, but not who will come.
   Saved games are in the folder game/saves. To take them to another computer, copy that folder.
   Games saved by an earlier version of the game cannot be opened.
 
@@ -30,6 +31,9 @@ FIGHTS
   Attack, Spell or Item. The bar at the top shows whose turn comes next: more initiative
   means more turns. There is no running away.
   Wait lets others go first: the hero acts half a turn later, once each turn.
+  Point at an enemy to read the least and the most damage that your attack or your spell would
+  do to it, with its defense and resistances already counted. A critical hit does double damage.
+  With a spell for your own side, point at a hero to read what it would give.
   The front row is the pair of heroes nearer to the enemy. While one of the two stands, blades and
   claws do not reach the back row, and the same goes for the enemies. Bows, spells and some of the
   masters' blows reach everybody. When a fight begins, the words Front and Back show who is where.
@@ -39,6 +43,8 @@ FIGHTS
   Some enemies strike twice, or two heroes at once. No blow takes a percentage of the health:
   more health and more defense always help.
   A hero can be brought back only once in each fight.
+  Only those who are standing at the end earn experience, and each of them earns all of it.
+  At night there are more ambushes.
 
 MAGIC
   A spell always costs the same. Magic comes back slowly, so choose when to use it.
@@ -46,6 +52,9 @@ MAGIC
   they do, from which level, and which ones each class is best at.
   Intelligence gives more spell points. Spell power makes spells stronger, and also the
   creatures that you call: they depend on nothing else.
+  A called creature leaves when its caller falls, or calls another one.
+  Every class has 20% more power with the magic of its own school, and the necromancer also
+  with any creature that it calls. Every higher rank of a spell tells what it adds.
   Archers and wraiths strike from afar. The greatest ones are the dragon, the phoenix and the
   Skeleton King. Any hero can learn any spell, but the rare ones are only taught in the magic shops.
 
@@ -68,14 +77,17 @@ WHAT CHANGES
   Ambushes, spoils and what is inside the chests are different in every game too.
 
 DIFFICULTY
-  High on purpose. A party that goes straight from master to master beats one of them in ten
-  tries, and Vorax in a hundred. Fighting on the roads to gain levels, whole sets and legendary
-  things change that. The eight classes are balanced: none is better than the others.
+  High on purpose. A party that goes straight from master to master beats more or less one of
+  them in ten tries, and Vorax is the strongest of all. Fighting on the roads to gain levels,
+  whole sets and legendary things change that. The eight classes are balanced: none is better
+  than the others.
   One number changes the difficulty: open game/rules.py with any text editor and look for
   the line   HARD = 1.0
   Higher is harder (1.2), lower is easier (0.8). It also works with a game already begun.
-  Sleeping outside is free but dangerous. Two more numbers, just below, decide how much:
-  NIGHT_RISK (0.80: eight nights in ten) and NIGHT (2.0: twice as strong as on the road).
+  Sleeping outside is free but dangerous. The next two lines, just below, decide how much:
+  NIGHT_RISK (0.80: eight nights in ten) and NIGHT, DAYLIGHT (1.55, 1.3: so many times as
+  strong as on the road, for a camp made at night or by day).
+  The enemies who find a camp have to be fought by hand: there is no quick fight with them.
   Inns are always safe.
 
 CHEAT
