@@ -13,6 +13,7 @@ import rules as R
 from ui import DATA, SAVES
 
 DAY = 288                   # steps in a day, five minutes each
+WEEK, MONTH, YEAR = 7, 4, 12     # days, weeks and months in each. The shops change on the first day of every week
 HP_STEP, SP_STEP = .12, .005     # x regeneration, and x all the spell points of the hero: recovered with every step
 QUICK = B.QUICK_ENEMY
 EVEN = 1.34, .32, 9      # how strong a group is, next to the party, when it wins half of the fights (a * level ** b), and how fast that changes (k). The masters have numbers of their own: rules.RIVAL
@@ -303,10 +304,18 @@ class Game:
             return W.DUNGEONS[self.where]['r']
         return self.map.reg[self.pos[1]][self.pos[0]]
 
+    def date(self):
+        """Week and day; the month too once the first one has passed, and then the year."""
+        w, d = divmod(self.day - 1, WEEK)
+        m, w = divmod(w, MONTH)
+        y, m = divmod(m, YEAR)
+        a = [f'year {y + 1}', f'month {m + 1}', f'week {w + 1}', f'day {d + 1}']
+        return ', '.join(a[0 if y else 1 if m else 2:]).capitalize()
+
     def when(self):
         h = self.hour
         n = 'night' if h < 5 or h >= 22 else 'dawn' if h < 8 else 'morning' if h < 11.5 else 'noon' if h < 13.5 else 'afternoon' if h < 18 else 'evening'
-        return f'Day {self.day}, {n}'
+        return f'{self.date()}, {n}'
 
     def dark(self):
         """0 by day, 1 at midnight."""
@@ -578,13 +587,13 @@ class Game:
         return MapData.get('world').pois[n]
 
     def shop(self, n):
-        """Goods of a shop, for the level of its land; they change every three days."""
-        p, t = self.poi(n), self.day // 3
+        """Goods of a shop, for the level of its land. All of them change on the first day of every week."""
+        p, w = self.poi(n), (self.day - 1) // WEEK
         s = self.shops.get(str(n))
-        if not s or s['t'] != t:
-            r = random.Random(self.seed * 31 + n * 977 + t)
+        if not s or s.get('week') != w:
+            r = random.Random(f'{self.seed} shop {n} week {w}')
             lo, hi = W.REGIONS[p['r']]['lv']
-            s = dict(t=t, items=[], spells=[])
+            s = dict(week=w, items=[], spells=[])
             if p['k'] == 'arms':
                 for q in range(18):
                     want = self.kinds[q % 4] if q < 10 else None
@@ -592,17 +601,26 @@ class Game:
                 a = [k for k, q in R.SETS.items() if q.get('shop') and q['lv'][0] <= hi and q['lv'][1] >= lo]
                 if a:                       # every smith works on one set, two pieces at a time
                     k = random.Random(self.seed + n * 53).choice(a)
-                    for q in r.sample(list(R.SETS[k]['pieces']), 2):
-                        s['items'][r.randrange(8, len(s['items']))] = R.make_set_item(k, q, r.randint(lo, hi + 1))
+                    for i, q in zip(r.sample(range(8, len(s['items'])), 2), self.turns(R.SETS[k]['pieces'], 2, w, f'shop {n} set')):
+                        s['items'][i] = R.make_set_item(k, q, r.randint(lo, hi + 1))
                 s['items'].sort(key=lambda it: (R.SLOTS.index(it['slot']), it['price']))
             else:
                 a = [k for k, q in R.SPELLS.items() if R.TIER_LEVEL[q['tier']] <= hi + 1 and (q['rare'] or R.TIER_LEVEL[q['tier']] >= lo - 9)]
-                rare = [k for k in a if R.SPELLS[k]['rare']]
-                n1 = min(len(rare), 2)
-                s['spells'] = r.sample(rare, n1) + r.sample([k for k in a if k not in rare], min(6, len(a) - len(rare)))
+                for rare, m in ((True, 2), (False, 6)):
+                    s['spells'] += self.turns([k for k in a if bool(R.SPELLS[k]['rare']) == rare], m, w, f'shop {n} {rare}')
                 s['spells'].sort(key=lambda k: (R.SPELLS[k]['tier'], k))
             self.shops[str(n)] = s
         return s
+
+    def turns(self, a, m, w, key):
+        """The m of a list that are for sale in week w. They take turns, in an order of its own in each shop: none comes back while there are others that were not there the week before."""
+        a = sorted(a)
+        random.Random(f'{self.seed} {key}').shuffle(a)
+        return [a[(w * m + i) % len(a)] for i in range(min(m, len(a)))]
+
+    def next_goods(self):
+        """Days until the shops change what they sell."""
+        return WEEK - (self.day - 1) % WEEK
 
     def potions_for_sale(self, r):
         a = [k for k, p in R.POTIONS.items() if p['lv'] <= W.REGIONS[r]['lv'][1]]

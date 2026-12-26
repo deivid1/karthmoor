@@ -76,6 +76,8 @@ WHAT IS THE SAME IN EVERY GAME
 WHAT CHANGES
   The other enemies and chests on the map are placed when a new game begins, and stay there.
   Ambushes, spoils and what is inside the chests are different in every game too.
+  The shops of arms and of magic change everything they sell on the first day of every week, and
+  they tell how many days are left. Arrows and potions never run out.
 
 DIFFICULTY
   High on purpose. A party that goes straight from master to master beats more or less one of

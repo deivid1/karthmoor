@@ -789,6 +789,12 @@ class House(Screen):
             text(s, h.name, r.centerx, r.bottom + 15, 20, 'b', GOLD if n == self.hero else CREAM, 'mm', ui.SH, fit=94)
         coin(s, 564, 762, g.gold, 34, a='m')
 
+    def fresh(self, s, what):
+        """In the corner: when there will be something else for sale, so that one can save for what is there now."""
+        n = self.game.next_goods()
+        text(s, f'New {what} ' + (f'in {n} days' if n > 1 else 'tomorrow'), 1556, 52, 24, 'b', RED, 'rm')
+        text(s, 'They change every week', 1556, 78, 20, 't', SOFT, 'rm')
+
 
 class ArmsScreen(House):
     pic, line = 'arms', 'Fair steel. The price is on the tag.'
@@ -899,6 +905,8 @@ class ArmsScreen(House):
         g = self.game
         ui.panel(s, (724, 24, 852, 852), 'parch', 'gold5', seed=1)
         a = self.things()
+        if self.tab == 'buy':
+            self.fresh(s, 'goods')
         if not a:
             text(s, 'The bag is empty.', 1150, 280, 26, 't', SOFT, 'mm')
         for n, it in enumerate(a):
@@ -1072,6 +1080,7 @@ class MagicScreen(House):
                 if c:
                     text(s, f'You have {c}', 1372, y + 34, 21, 't', (40, 84, 150), 'rm')
         elif self.tab == 'spells':
+            self.fresh(s, 'spells')
             for n, k in enumerate(self.scrolls):
                 q, y = R.SPELLS[k], 104 + n * 88
                 if n % 2 == 0:

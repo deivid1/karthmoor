@@ -655,12 +655,19 @@ class MapScreen(Screen):
     def hero_rect(self, n):
         return pygame.Rect(SIDE.x, SIDE.y + n * 156, SIDE.w, 146)
 
+    def date_left(self):
+        """Where the date begins, at its widest. Months and years join it with time: the button of the map and the messages make room for them."""
+        a = 'Year 10, month 10, week 4, day 4, afternoon'.split(', ')
+        return 1560 - ui.font('t', 25).size(', '.join(a[-2 - self.game.date().count(','):]))[0]
+
     def draw(self, s):
         g = self.game
         s.blit(self.back_, (0, 0))
         self.view.draw(s, route=self.route if not self.path and not self.walk else ([self.goal] if self.goal else []))
         for n, h in enumerate(g.party):
             hero_card(s, self.hero_rect(n), h, n, g.map.outside)
+        m = self.buttons[-1].r          # the one of the map, beside the date
+        m.right = self.date_left() - 24
         self.draw_buttons(s)
         n = 0
         for k in W.RUNES:
@@ -679,7 +686,7 @@ class MapScreen(Screen):
             text(s, v, x + 42, y, 25, 'b', CREAM, 'lm', ui.SH)
         text(s, g.when(), 1560, y, 25, 't', CREAM, 'rm', ui.SH)
         if self.msg:
-            text(s, self.msg, 812, y, 25, 't', GOLD, 'mm', ui.SH, fit=800)
+            text(s, self.msg, (384 + m.x) / 2, y, 25, 't', GOLD, 'mm', ui.SH, fit=m.x - 404)
         if self.banner:
             self.draw_banner(s)
         if self.hint and self.app.top is self and not self.walk:

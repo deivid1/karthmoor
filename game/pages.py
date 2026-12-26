@@ -1070,7 +1070,7 @@ class SlotsScreen(Sheet):
                 text(s, 'Click again to replace it', r.x + 480, r.centery, 26, 'b', (176, 40, 24), 'lm')
                 continue
             text(s, h['place'], r.x + 480, r.y + 20, 24, 'b', INK, 'lm', fit=340)
-            text(s, f'{h["day"]}. {h["runes"]} rune{"s" * (h["runes"] != 1)}', r.x + 480, r.y + 48, 20, 't', SOFT, 'lm')
+            text(s, f'{h["day"]}. {h["runes"]} rune{"s" * (h["runes"] != 1)}', r.x + 480, r.y + 48, 20, 't', SOFT, 'lm', fit=340)
             coin(s, r.right - 180, r.centery, h['gold'], 22, INK, 'r', None)
             text(s, time.strftime('%d %b, %H:%M', time.localtime(h['time'])), r.right - 16, r.centery, 20, 't', SOFT, 'rm')
         self.draw_buttons(s)
@@ -1150,7 +1150,7 @@ HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the ri
         ('Fighting', 'Attack, Spell or Item; or Wait, to act half a turn later. More initiative means more turns. The front row, the two heroes nearer to the enemy, protects the back row while one of them stands; but masters sometimes reach over it, and bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. The right button on a hero shows attributes, equipment and spells. If one hero is still standing, you win, but the fallen earn no experience.'),
         ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A called creature leaves when its caller falls or calls another. A hero can be brought back only once in each fight.'),
         ('Chests', 'If the lock wins, the chest explodes. Hard locks guard better treasures and make worse explosions. A chest well above your level wakes up its own guardians. Thieves have the best hands.'),
-        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads: those fights cannot be quick ones. Of those who come by themselves, to a camp or on the road, you only see who they are and how many. Magic shops heal and raise the dead, for a price.'),
+        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads: those fights cannot be quick ones. Of those who come by themselves, to a camp or on the road, you only see who they are and how many. Magic shops heal and raise the dead, for a price. All shops change what they sell every week.'),
         ('The goal', 'Seven runes, one in each land, open the Dragonmaw. Behind that door is Vorax. On the way, look into castles, broken towers and old bones: each has a master and a treasure of its own.')]
 
 

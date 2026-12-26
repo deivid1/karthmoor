@@ -32,6 +32,7 @@ A turn-based fantasy RPG with a party of four heroes, in the spirit of the class
 - 8 lands, 15 dungeons and 84 kinds of enemies, 23 of them bosses with a name of their own.
 - Initiative decides who acts and how often. Four commands: attack, spell, item and wait. A heavy blow can stun.
 - Magic is scarce. Ten creatures can be summoned, up to a dragon, a phoenix or the Skeleton King.
+- Shops change everything they sell every week, and tell how many days are left to save for it.
 - Locked chests with traps: the harder the lock, the better the treasure and the worse the explosion.
 - Loading a game does not change what a chest, a night or a quick fight will bring, nor when the next ambush comes. Only who comes in it, and the fights you play yourself, are different every time.
 - Hard on purpose: saving, trying, losing and looking for another enemy is part of the game. Tuned with hundreds of simulated adventures: a party that goes straight from boss to boss beats more or less one of them in ten tries, and the last one is the strongest of all. Gaining levels on the roads, whole sets and legendary items change that. A single number changes the difficulty: `HARD`, in `game/rules.py`. For a gentler start, *Options → Cheat* gives the whole party 10 levels when a new game begins.
