@@ -794,7 +794,8 @@ def foe_lines(g, foes, title):
     return a + [None, (f'{"It looks" if len(foes) == 1 else "They look"} {ODDS[d]}', 24, 'b', ODDS_COLOR[d])]
 
 
-ODDS = ['harmless', 'weak', 'a fair match', 'dangerous', 'deadly', 'hopeless']
+ODDS = ['harmless', 'weak', 'a fair match', 'dangerous', 'deadly', 'invincible']         # how the enemies look
+QUICK_ODDS = ['safe', 'easy', 'a fair match', 'dangerous', 'deadly', 'hopeless']         # and how a quick fight with them would be
 
 
 def place_name(p):

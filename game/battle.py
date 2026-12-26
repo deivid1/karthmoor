@@ -380,8 +380,10 @@ class Battle:
                 self.ammo[ammo] -= 1
             else:
                 mult *= .4
-        elif self.behind(u):
-            mult *= MELEE_BACK
+        else:
+            ammo = None                 # a blade never carries the poison of the arrows
+            if self.behind(u):
+                mult *= MELEE_BACK
         ev.append(dict(t='attack', u=u, v=v, shot=bool(u.ranged and (ammo or not u.hero)), ammo=ammo))
         rng = self.rng
         if rng.random() < MISS:
@@ -454,7 +456,7 @@ class Battle:
                 self._effect(v, 'poison', self.venom(u, v, s), s['poison'][1], ev, 'Poisoned')
             if s.get('slow'):
                 self._effect(v, 'ini-', s['slow'][0] * (.5 if v.boss else 1), s['slow'][1], ev, 'Slowed')
-            if s['kind'] in ('dmg', 'chain') and v is not u:        # neither poison, nor what is returned by thorns, nor what falls on everybody at once
+            if s['kind'] in ('dmg', 'chain') and el != 'poison' and v is not u:        # neither poison, nor what is returned by thorns, nor what falls on everybody at once
                 self._daze(v, n, ev)
 
     def _spell(self, u, sid, v, ev):
@@ -584,7 +586,7 @@ class Battle:
                         self._effect(q, 'poison', max(1, p * p / (p + q.eff('dfn')) * m['poison'][0]), m['poison'][1], ev, 'Poisoned')
                     if m.get('slow'):
                         self._effect(q, 'ini-', *m['slow'], ev, 'Slowed')
-                    if k != 'all':
+                    if k != 'all' and el != 'poison':
                         self._daze(q, n, ev, m.get('stun', 0))
         elif k == 'curse':
             for q in foes:
@@ -737,7 +739,7 @@ class Battle:
             n = self.blow(u, v)
             s = self._value(n, v)
             if s > best:
-                am = 'poison' if self.ammo.get('poison', 0) > 0 and v.res.get('poison', 1) > 0 and v.hp > n * 2 and 'poison' not in v.fx else 'arrow'
+                am = 'poison' if u.ranged and self.ammo.get('poison', 0) > 0 and v.res.get('poison', 1) > 0 and v.hp > n * 2 and 'poison' not in v.fx else 'arrow'
                 best, act = s, ('attack', v, am)
         saving = 1.0 if big or len(foes) >= 3 or need > 3 * sum(q.eff('atk') for q in mine) else 1.45
         for k in can:

@@ -214,7 +214,7 @@ class CreateScreen(Screen):
         text(s, c['text'], 52 + ui.font('b', 32).size(c['name'])[0] + 16, 676, 24, 'm', SOFT)
         y = ui.para(s, c['gift'], 52, 702, 950, 24, 'b', INK, 1.0)
         arm = ('robes only', 'up to leather', 'any armor')[c['armor']] + (' and shields' if c['shield'] else '')
-        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {first_spell(k)} at the beginning, {EVERY[c["every"]]}.', 52, y - 3, 22, 't', INK, fit=950)
+        text(s, f'Weapons: {", ".join(c["weapons"])}. Armor: {arm}. Magic: {first_spell(k)}, {R.Hero(k).maxsp} spell points, {EVERY[c["every"]]}.', 52, y - 3, 22, 't', INK, fit=950)
         for n, q in enumerate(R.POINT):         # what they have at the beginning, and what every level gives them
             x = 108 + n * 119.7
             if n % 2 == 0:
@@ -287,7 +287,7 @@ class SpellsScreen(Screen):
             text(s, q['name'], r.centerx, 134, 18, 'b', RED if k == self.k else INK, 'mm')
         for t in R.TIER_LEVEL:
             x, y = 42 + (t - 1) * 218, 182
-            text(s, f'From level {R.TIER_LEVEL[t]}', x + 105, 167, 24, 'b', RED, 'mm')
+            text(s, f'Learned from level {R.TIER_LEVEL[t]}', x + 105, 167, 21, 'b', RED, 'mm', fit=212)
             for k, q in R.SPELLS.items():
                 if q['tier'] == t:
                     y = self.cell(s, k, q, x, y, R.mastery(self.k, k) > 1, k in h.spells)
@@ -296,7 +296,7 @@ class SpellsScreen(Screen):
         pygame.draw.rect(s, STRONG[1], (52, y - 11, 22, 22), 2)
         text(s, f'20% more for a {name}', 82, y, 20, 't', INK, 'lm')
         ui.frame(s, 'lit4', (340, y - 9, 18, 18))
-        text(s, 'known at the beginning', 370, y, 20, 't', INK, 'lm')
+        text(s, 'already known at level 1', 370, y, 20, 't', INK, 'lm')
         r = text(s, 'Like this:', 972, y, 20, 'b', DARK['legendary'], 'lm')
         r = text(s, 'only sold in magic shops.', r.right + 7, y, 20, 't', INK, 'lm')
         text(s, 'Any hero can learn any spell.', r.right + 14, y, 20, 'b', INK, 'lm')
@@ -437,7 +437,8 @@ SPOILS = [(.25, 'poor'), (.8, 'fair'), (1.4, 'good'), (2.0, 'rich'), (9, 'a trea
 
 
 class EncounterScreen(Popup):
-    """Who they are, how many and how dangerous. Leaving a fixed group alone costs nothing; those who attack on the road leave no choice."""
+    """Who they are and how many. Of those who stand on the map, also how dangerous, and leaving them alone costs nothing. Those who come by themselves, on the road
+    or to a camp, leave no choice and tell nothing: knowing at once whether they are too strong would only be a reason to load the game and look again."""
 
     def __init__(self, app, foe, group=None, ambush=0, place=None):
         super().__init__(app)
@@ -450,6 +451,7 @@ class EncounterScreen(Popup):
             self.nosave = 'It is already upon you!' if self.one else 'They are already upon you!'
             if not ambush:
                 g.save('auto')
+        self.blind = foe is None
         self.risk, self.quick = g.looks(self.group), g.looks(self.group, True)
         a = [('Attack', self.fight, 'red', OKAY + (pygame.K_a,), True)]
         if not ambush:                      # who finds a camp never changes: a quick fight would tell in a moment whether that night is a good one
@@ -476,7 +478,7 @@ class EncounterScreen(Popup):
         s.blit(foes_picture(self.scene, self.group, self.PIC.w, self.PIC.h), self.PIC)
 
     def words(self, s):
-        from mapview import ODDS, ODDS_COLOR, PLURAL, count_foes, group_name
+        from mapview import ODDS, ODDS_COLOR, PLURAL, QUICK_ODDS, count_foes, group_name
         g, x, one = self.game, self.X0, self.one
         boss = next((k for k, _l in self.group if R.ENEMIES[k]['boss']), None)
         if boss:
@@ -501,13 +503,16 @@ class EncounterScreen(Popup):
             s.blit(ui.foe_face(e['art'], 38, 42), (x + 24, y))
             ui.frame(s, 'gold3', (x + 24, y, 38, 42))
             text(s, m if e['boss'] else f'{c} {m if c == 1 else PLURAL.get(m, m + "s")}', x + 78, y + 21, 25, 'b', INK, 'lm', fit=300)
-            text(s, f'level {ls[0]}' + (f' to {ls[-1]}' if len(ls) > 1 else ''), x + self.W0 - 20, y + 21, 22, 't', SOFT, 'rm')
+            if not self.blind:
+                text(s, f'level {ls[0]}' + (f' to {ls[-1]}' if len(ls) > 1 else ''), x + self.W0 - 20, y + 21, 22, 't', SOFT, 'rm')
             y += 49
         y = 536
         pygame.draw.line(s, (176, 140, 96), (x, y), (x + self.W0, y), 2)
+        if self.blind:
+            text(s, f'Nobody can tell how strong {"it is" if one else "they are"}.', x + self.W0 / 2, y + 40, 25, 't', INK, 'mm')
+            return
         text(s, f'{"It looks" if one else "They look"} {ODDS[self.risk]}', x + 10, y + 26, 28, 'b', ODDS_COLOR[self.risk], 'lm')
-        if not self.ambush:
-            text(s, f'Quick fight: {ODDS[self.quick]}', x + 10, y + 58, 21, 't', ODDS_COLOR[self.quick], 'lm')
+        text(s, f'Quick fight: {QUICK_ODDS[self.quick]}', x + 10, y + 58, 21, 't', ODDS_COLOR[self.quick], 'lm')
         q = R.spoils(self.group)
         text(s, 'Spoils: ' + ('a treasure' if boss else next(w for a, w in SPOILS if q < a)), x + self.W0 - 10, y + 26, 24, 'b', INK, 'rm')       # a master always leaves two good things, whatever his level
         text(s, f'{ui.money(sum(R.enemy_xp(k, l) for k, l in self.group))} experience', x + self.W0 - 10, y + 58, 21, 't', SOFT, 'rm')
@@ -1145,7 +1150,7 @@ HELP = [('Walking', 'Arrows, W A S D, or click where you want to go. Hold the ri
         ('Fighting', 'Attack, Spell or Item; or Wait, to act half a turn later. More initiative means more turns. The front row, the two heroes nearer to the enemy, protects the back row while one of them stands; but masters sometimes reach over it, and bows and spells reach everybody. A blow that takes much of the health can stun: the next turn is lost. The right button on a hero shows attributes, equipment and spells. If one hero is still standing, you win, but the fallen earn no experience.'),
         ('Magic', 'Spells always cost the same and magic comes back slowly: intelligence gives more of it, spell power makes spells and summoned creatures stronger. A called creature leaves when its caller falls or calls another. A hero can be brought back only once in each fight.'),
         ('Chests', 'If the lock wins, the chest explodes. Hard locks guard better treasures and make worse explosions. A chest well above your level wakes up its own guardians. Thieves have the best hands.'),
-        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads: those fights cannot be quick ones. Magic shops heal and raise the dead, for a price.'),
+        ('Resting', 'Inns cost money and are safe. A camp is free, but most nights something comes to the fire, and it is far worse than what walks the roads: those fights cannot be quick ones. Of those who come by themselves, to a camp or on the road, you only see who they are and how many. Magic shops heal and raise the dead, for a price.'),
         ('The goal', 'Seven runes, one in each land, open the Dragonmaw. Behind that door is Vorax. On the way, look into castles, broken towers and old bones: each has a master and a treasure of its own.')]
 
 

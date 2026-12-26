@@ -44,7 +44,8 @@ FIGHTS
   more health and more defense always help.
   A hero can be brought back only once in each fight.
   Only those who are standing at the end earn experience, and each of them earns all of it.
-  At night there are more ambushes.
+  At night there are more ambushes. Of those who attack you on the road or in a camp you only
+  see who they are and how many, not how strong.
 
 MAGIC
   A spell always costs the same. Magic comes back slowly, so choose when to use it.

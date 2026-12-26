@@ -184,7 +184,7 @@ AFFIX = {  # stat: (size at level 1, prefixes, suffixes)
     'pow': (1.6, ['Glowing', 'Arcane', 'Eldritch'], ['of Embers', 'of Sorcery', 'of the Spellweaver']),
 }
 FX_NAME = dict(fire='burns: +{0}% fire damage', ice=f'freezes: {ON_HIT["ice"]:.0%} chance to slow the target, never bosses', venom=f'{ON_HIT["venom"]:.0%} chance to poison with every hit', leech='drains {0}% of the damage as health', crit='+{0}% chance of double damage',
-               lock='+{0}% to open locks', resfire='{0}% less fire damage', respoison='immune to poison', spdmg='+{0}% power of harmful spells', heal='+{0}% healing', thorns='returns {0}% of melee damage', spcost='spells cost {0}% less')
+               lock='+{0}% to open locks', resfire='{0}% less fire damage', respoison='immune to poison', spdmg='+{0}% power of harmful spells', heal='+{0}% power of healing spells', thorns='returns {0}% of melee damage', spcost='spells cost {0}% less')
 FX_WEAPON = [('fire', 18, 'Flaming', 'of Flame'), ('ice', 1, 'Frozen', 'of Frost'), ('venom', 1, 'Venomous', 'of Venom'), ('leech', 9, 'Vampiric', 'of the Leech'), ('crit', 10, 'Deadly', 'of Precision')]
 FX_STAFF = [('spdmg', 10, 'Devastating', 'of Devastation'), ('heal', 12, 'Blessed', 'of the Saint'), ('spcost', 9, 'Tireless', 'of Patience')]      # nobody hits with a staff
 FX_OTHER = [('lock', 8, 'Nimble', 'of Lockpicking'), ('resfire', 25, 'Fireproof', 'of the Salamander'), ('respoison', 1, 'Pure', 'of Purity'), ('spdmg', 8, 'Burning', 'of Devastation'), ('heal', 12, 'Blessed', 'of the Saint'), ('thorns', 15, 'Thorned', 'of Thorns')]

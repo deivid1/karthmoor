@@ -461,7 +461,7 @@ class Game:
         return 1 / (1 + (R.threat(foes) * (1.16 if quick else 1) / us / (a * self.level ** b)) ** k)
 
     def looks(self, foes, quick=False):
-        """How a group looks next to the party, 0 harmless ... 5 hopeless."""
+        """How a group looks next to the party, 0 harmless ... 5 invincible."""
         p = self.chance(foes, quick)
         return sum(p < a for a in (.95, .8, .55, .3, .08))
 

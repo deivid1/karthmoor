@@ -899,7 +899,7 @@ class BattleScreen(Screen):
         self.app.play('click')
         if v.side == 1:
             self.last[self.active] = v
-        self.choice = ('attack', v, self.arrow(self.active)) if what == 'attack' else (what, sid, v)
+        self.choice = ('attack', v, self.arrow(self.active) if self.active.ranged else None) if what == 'attack' else (what, sid, v)
 
     def unit_at(self, pos):
         """Fighter under the mouse, also on the panel below and on the bar of turns."""

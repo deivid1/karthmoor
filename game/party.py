@@ -41,6 +41,17 @@ def changes(h, it):
     return out
 
 
+def instead(h, it):
+    """What the hero takes off to wear it: the reason why the same thing gives more to some than to others."""
+    a = [it['slot']]
+    if it['slot'] == 'weapon' and it['kind'] in ('bow', 'staff'):
+        a.append('shield')
+    if it['slot'] == 'shield' and h.weapon_kind in ('bow', 'staff'):
+        a.append('weapon')
+    a = [k for k in a if h.gear[k]]
+    return 'instead of the weapon and the shield' if len(a) > 1 else f'instead of {h.gear[a[0]]["name"]}' if a else 'has none now'
+
+
 def item_lines(it, h=None, price=None, worn=False):
     """Everything about an item, for a tooltip or a card."""
     L = [(it['name'], 26, 'b', DARK[it['rarity']]), (f'{R.RARITY_NAME[it["rarity"]]} {item_kind(it)}, level {it["lv"]}' if it['rarity'] != 'set' else f'Set piece, {item_kind(it)}, level {it["lv"]}', 19, 't', SOFT)]
@@ -931,14 +942,16 @@ class ArmsScreen(House):
                     continue
                 if q in h.gear.values():
                     continue
-                x, k = 1242, 0
-                c = changes(h, q) or [('nothing changes', SOFT)]
-                for t, col in c[:6]:
+                x, k, put = 1242, 0, []
+                for t, col in (changes(h, q) or [('nothing changes', SOFT)])[:6]:
                     w = ui.font('t', 19).size(t)[0] + 14
                     if x + w > 1562:
                         x, k = 1242, k + 1
-                    text(s, t, x, y + 2 + k * 21, 19, 't', col)
+                    put.append((t, x, k, 19, col))
                     x += w
+                put.append((instead(h, q), 1242, k + 1, 17, SOFT))
+                for t, x, j, size, col in put:              # with four lines, smaller letters: they have to fit beside the face
+                    text(s, t, x, y + (2 + j * 21 if k < 2 else j * 18 - 1), size if k < 2 else 16, 't', col, fit=1566 - x)
         self.draw_buttons(s)
 
 
